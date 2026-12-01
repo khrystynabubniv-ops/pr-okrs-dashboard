@@ -4,7 +4,8 @@
 //   1. insights level=ad, time_increment=1   (paged)
 //   2. insights level=campaign, whole month  (campaign-level reach is not additive over days)
 //   3. ad details + creatives via ?ids=...   (50 ads per call)
-//   4. video lengths via ?ids=...            (optional, failures are ignored)
+//   4. square image variants via adimages    (optional, failures are ignored)
+//   5. video lengths via ?ids=...            (optional, failures are ignored)
 
 import { monthRange, todayIso } from './calc.js'
 import { createLinkedInClient, getLinkedInConfig } from './linkedin.js'
@@ -30,7 +31,13 @@ const VIDEO_INSIGHT_FIELDS = [
   'video_play_actions',
 ]
 const CREATIVE_FIELDS = 'id,thumbnail_url,image_url,body,title,object_type,video_id,asset_feed_spec'
+// Image hashes of every placement variant (feed square, stories 9:16, ...): used to show the square one.
+const CREATIVE_IMAGE_FIELDS = `${CREATIVE_FIELDS},image_hash,object_story_spec`
 const IDS_PER_CALL = 50
+const HASHES_PER_CALL = 50
+// Accept anything from 4:5 (feed portrait) to 1.91:1; the closest to 1:1 wins.
+const MIN_FEED_RATIO = 0.75
+const MAX_FEED_RATIO = 2
 const INVALID_FIELD_PATTERN =
   /nonexisting field|not valid for fields|unknown field|is not a valid|invalid.*(field|metric)/i
 
@@ -52,6 +59,61 @@ function chunk(list, size) {
   return chunks
 }
 
+function isFeedRule(rule) {
+  const spec = rule?.customization_spec || {}
+  const positions = [
+    ...(spec.facebook_positions || []),
+    ...(spec.instagram_positions || []),
+  ]
+  return !positions.length || positions.some((position) => /feed|explore|profile/i.test(position))
+}
+
+// All image hashes of a creative; the ones a feed placement uses come first.
+export function creativeImageHashes(creative = {}) {
+  const feed = creative.asset_feed_spec || {}
+  const images = Array.isArray(feed.images) ? feed.images : []
+  const rules = Array.isArray(feed.asset_customization_rules) ? feed.asset_customization_rules : []
+  const feedLabels = new Set(
+    rules.filter(isFeedRule).map((rule) => rule.image_label?.name).filter(Boolean),
+  )
+  const labelled = images.filter((image) =>
+    (image.adlabels || []).some((label) => feedLabels.has(label?.name)),
+  )
+  const story = creative.object_story_spec || {}
+
+  return [
+    ...labelled.map((image) => image.hash),
+    creative.image_hash,
+    story.link_data?.image_hash,
+    story.photo_data?.image_hash,
+    ...images.map((image) => image.hash),
+  ]
+    .map((hash) => String(hash || ''))
+    .filter((hash, index, all) => hash && all.indexOf(hash) === index)
+}
+
+// images: [{ hash, url, width, height }] in preference order -> the URL of the most square one.
+export function pickSquareImage(hashes, imagesByHash) {
+  let best = null
+
+  hashes.forEach((hash, order) => {
+    const image = imagesByHash[hash]
+    const width = toNumber(image?.width)
+    const height = toNumber(image?.height)
+    if (!image?.url || !width || !height) return
+
+    const ratio = width / height
+    if (ratio < MIN_FEED_RATIO || ratio > MAX_FEED_RATIO) return
+
+    const distance = Math.abs(Math.log(ratio))
+    if (!best || distance < best.distance - 0.01 || (Math.abs(distance - best.distance) <= 0.01 && order < best.order)) {
+      best = { url: image.url, distance, order }
+    }
+  })
+
+  return best ? best.url : ''
+}
+
 export function normalizeCreative(creative = {}) {
   const feed = creative.asset_feed_spec || {}
   const hasVideo = Boolean(creative.video_id) || (Array.isArray(feed.videos) && feed.videos.length > 0)
@@ -67,6 +129,7 @@ export function normalizeCreative(creative = {}) {
     title: creative.title || feed.titles?.[0]?.text || '',
     thumbnailUrl: kind === 'photo' ? imageUrl || creative.thumbnail_url || '' : creative.thumbnail_url || imageUrl,
     imageUrl,
+    imageHashes: kind === 'photo' ? creativeImageHashes(creative) : [],
     durationSec: 0,
   }
 }
@@ -194,21 +257,66 @@ export function createPromoSync({
   }
 
   async function fetchAdDetails(config, adIds) {
-    const sized = `creative.thumbnail_width(600).thumbnail_height(600){${CREATIVE_FIELDS}}`
-    const plain = `creative{${CREATIVE_FIELDS}}`
     const base = 'id,name,status,effective_status,campaign_id,adset_id,created_time'
     const message = 'Meta Ads не повернув креативи.'
+    // Most detailed first; an unsupported field (error 100) falls back to a simpler request.
+    const variants = [
+      `creative.thumbnail_width(600).thumbnail_height(600){${CREATIVE_IMAGE_FIELDS}}`,
+      `creative.thumbnail_width(600).thumbnail_height(600){${CREATIVE_FIELDS}}`,
+      `creative{${CREATIVE_FIELDS}}`,
+    ]
+
+    for (let index = 0; index < variants.length; index += 1) {
+      try {
+        return await fetchByIds(config, adIds, `${base},${variants[index]}`, message)
+      } catch (error) {
+        if (error?.metaErrorCode === 100 && index < variants.length - 1) continue
+        // 803: some alias does not exist (deleted ad). Names still come from insights.
+        if (error?.metaErrorCode === 803) return {}
+        throw error
+      }
+    }
+    return {}
+  }
+
+  // { hash: { url, width, height } } for the account's ad images. Optional: failures give {}.
+  async function fetchImagesByHash(config, hashes) {
+    const result = {}
 
     try {
-      return await fetchByIds(config, adIds, `${base},${sized}`, message)
-    } catch (error) {
-      if (error?.metaErrorCode === 100) {
-        return fetchByIds(config, adIds, `${base},${plain}`, message)
+      for (const group of chunk(hashes, HASHES_PER_CALL)) {
+        const rows = await fetchPaged(
+          config,
+          metaUrl(config, `${config.accountId}/adimages`, {
+            hashes: JSON.stringify(group),
+            fields: 'hash,url,width,height',
+            limit: HASHES_PER_CALL,
+          }),
+          'Meta не повернула зображення креативів.',
+        )
+        rows.forEach((row) => {
+          if (row?.hash && row.url) result[row.hash] = row
+        })
       }
-      // 803: some alias does not exist (deleted ad). Names still come from insights.
-      if (error?.metaErrorCode === 803) return {}
-      throw error
+    } catch (error) {
+      if (error?.metaRateLimited) throw error
+      console.error('Promo: square creative images unavailable:', error?.metaErrorMessage || error?.message)
     }
+
+    return result
+  }
+
+  // Shows the square (feed) variant of a placement-customised image ad, so the text on it is readable.
+  async function applySquareImages(config, ads) {
+    const list = Object.values(ads).filter((ad) => ad.creative.imageHashes?.length)
+    const hashes = [...new Set(list.flatMap((ad) => ad.creative.imageHashes))]
+    if (!hashes.length) return
+
+    const images = await fetchImagesByHash(config, hashes)
+    list.forEach((ad) => {
+      const url = pickSquareImage(ad.creative.imageHashes, images)
+      if (url) ad.creative = { ...ad.creative, thumbnailUrl: url, imageUrl: url }
+    })
   }
 
   async function fetchVideoLengths(config, videoIds) {
@@ -312,6 +420,8 @@ export function createPromoSync({
           creative: normalizeCreative(detail.creative),
         }
       })
+
+      await applySquareImages(config, ads)
 
       const videoIds = [
         ...new Set(adIds.map((adId) => ads[adId].creative.videoId).filter(Boolean)),

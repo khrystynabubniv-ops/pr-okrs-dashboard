@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { commentsInput, splitSentences, validateAnalysis } from './analysis.js'
-import { mapAdsError, normalizeCreative, parseInsightRow } from './sync.js'
+import { creativeImageHashes, mapAdsError, normalizeCreative, parseInsightRow, pickSquareImage } from './sync.js'
 
 const createHttpError = (status, message) => Object.assign(new Error(message), { status })
 
@@ -178,4 +178,35 @@ test('commentsInput describes creative and vacancy comments for the AI', () => {
     },
     { about: 'вакансія загалом', vacancy: 'AI Motion designer', author: 'Команда', date: '2026-12-01', text: 'Гіпотеза 1' },
   ])
+})
+
+test('creativeImageHashes puts feed-placement images first', () => {
+  const hashes = creativeImageHashes({
+    image_hash: 'main',
+    asset_feed_spec: {
+      images: [
+        { hash: 'story', adlabels: [{ name: 'L_story' }] },
+        { hash: 'square', adlabels: [{ name: 'L_feed' }] },
+      ],
+      asset_customization_rules: [
+        { customization_spec: { instagram_positions: ['story'], facebook_positions: ['story'] }, image_label: { name: 'L_story' } },
+        { customization_spec: { facebook_positions: ['feed'], instagram_positions: ['stream'] }, image_label: { name: 'L_feed' } },
+      ],
+    },
+  })
+
+  assert.deepEqual(hashes, ['square', 'main', 'story'])
+})
+
+test('pickSquareImage takes the most square image and skips 9:16', () => {
+  const images = {
+    story: { url: 'https://x/story.jpg', width: 1080, height: 1920 },
+    portrait: { url: 'https://x/portrait.jpg', width: 1080, height: 1350 },
+    square: { url: 'https://x/square.jpg', width: 1080, height: 1080 },
+  }
+
+  assert.equal(pickSquareImage(['story', 'portrait', 'square'], images), 'https://x/square.jpg')
+  assert.equal(pickSquareImage(['story', 'portrait'], images), 'https://x/portrait.jpg')
+  assert.equal(pickSquareImage(['story'], images), '')
+  assert.equal(pickSquareImage(['missing'], images), '')
 })
