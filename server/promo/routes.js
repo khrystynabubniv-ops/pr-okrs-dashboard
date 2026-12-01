@@ -342,7 +342,17 @@ export function registerPromoRoutes(app, deps) {
     return { platform: VACANCY_COMMENTS, adId: vacancyCommentId(month, key) }
   }
 
-  // The same list / add / delete handlers serve creatives and vacancies; `readTarget` says which one.
+  function readCommentText(request) {
+    const text = String(request.body?.text || '').trim()
+
+    if (!text) throw createHttpError(400, 'Напишіть текст коментаря.')
+    if (text.length > MAX_COMMENT_LENGTH) {
+      throw createHttpError(400, `Коментар задовгий (максимум ${MAX_COMMENT_LENGTH} символів).`)
+    }
+    return text
+  }
+
+  // The same list / add / update / delete handlers serve creatives and vacancies; `readTarget` says which one.
   function commentHandlers(readTarget) {
     return {
       list: asyncHandler(async (request, response) => {
@@ -360,12 +370,7 @@ export function registerPromoRoutes(app, deps) {
 
       add: asyncHandler(async (request, response) => {
         const { platform, adId } = readTarget(request)
-        const text = String(request.body?.text || '').trim()
-
-        if (!text) throw createHttpError(400, 'Напишіть текст коментаря.')
-        if (text.length > MAX_COMMENT_LENGTH) {
-          throw createHttpError(400, `Коментар задовгий (максимум ${MAX_COMMENT_LENGTH} символів).`)
-        }
+        const text = readCommentText(request)
 
         const comment = await store.addComment({
           platform,
@@ -376,6 +381,22 @@ export function registerPromoRoutes(app, deps) {
         })
 
         response.status(201).json({ comment: { ...comment, mine: true } })
+      }),
+
+      update: asyncHandler(async (request, response) => {
+        const { platform, adId } = readTarget(request)
+        const text = readCommentText(request)
+        const result = await store.updateComment({
+          platform,
+          adId,
+          id: String(request.params.id || ''),
+          userId: request.user?.id || null,
+          text,
+        })
+
+        if (result.status === 'missing') throw createHttpError(404, 'Коментар не знайдено.')
+        if (result.status === 'forbidden') throw createHttpError(403, 'Можна редагувати лише свої коментарі.')
+        response.json({ comment: { ...result.comment, mine: true } })
       }),
 
       remove: asyncHandler(async (request, response) => {
@@ -400,10 +421,12 @@ export function registerPromoRoutes(app, deps) {
   }))
   app.get('/api/promo/creatives/:adId/comments', creativeComments.list)
   app.post('/api/promo/creatives/:adId/comments', requireAuth, creativeComments.add)
+  app.patch('/api/promo/creatives/:adId/comments/:id', requireAuth, creativeComments.update)
   app.delete('/api/promo/creatives/:adId/comments/:id', requireAuth, creativeComments.remove)
 
   const vacancyComments = commentHandlers(readVacancyTarget)
   app.get('/api/promo/vacancies/:vacancyKey/comments', vacancyComments.list)
   app.post('/api/promo/vacancies/:vacancyKey/comments', requireAuth, vacancyComments.add)
+  app.patch('/api/promo/vacancies/:vacancyKey/comments/:id', requireAuth, vacancyComments.update)
   app.delete('/api/promo/vacancies/:vacancyKey/comments/:id', requireAuth, vacancyComments.remove)
 }

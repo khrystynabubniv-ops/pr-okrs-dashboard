@@ -72,6 +72,9 @@ export const CREATIVE_LABELS = {
   weak: { text: 'найслабший', tone: 'warn' },
 }
 
+// Monthly competitor analysis of vacancy ads (Meta Ad Library), kept on a Miro board.
+export const COMPETITORS_BOARD_URL = 'https://miro.com/app/board/uXjVEM6kKU4=/'
+
 export const PROMO_README_URL =
   'https://github.com/khrystynabubniv-ops/pr-okrs-dashboard#meta-ads-promo-page'
 

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { splitSentences, validateAnalysis } from './analysis.js'
+import { commentsInput, splitSentences, validateAnalysis } from './analysis.js'
 import { mapAdsError, normalizeCreative, parseInsightRow } from './sync.js'
 
 const createHttpError = (status, message) => Object.assign(new Error(message), { status })
@@ -146,4 +146,36 @@ test('validateAnalysis turns an old paragraph into bullets and keeps points as t
   ])
   assert.deepEqual(result.key[1].points, ['Один', 'Два'])
   assert.deepEqual(splitSentences('CTR 1.8% при $8.48. Не тестувати.'), ['CTR 1.8% при $8.48.', 'Не тестувати.'])
+})
+
+test('commentsInput describes creative and vacancy comments for the AI', () => {
+  const campaigns = [
+    {
+      title: 'AI Motion designer',
+      type: 'vac',
+      creatives: [{ platform: 'meta', adId: '1', name: 'nov26_motion_v1' }],
+    },
+  ]
+  const comments = commentsInput(
+    [
+      { platform: 'meta', adId: '1', authorName: 'Anna', createdAt: '2026-12-01T10:00:00Z', text: 'Тайтл незрозумілий' },
+      { platform: 'vacancy', adId: '2026-11:ai motion designer', authorName: '', createdAt: '2026-12-01T11:00:00Z', text: 'Гіпотеза 1' },
+    ],
+    campaigns,
+    '2026-11',
+  )
+
+  assert.deepEqual(comments, [
+    {
+      about: 'креатив',
+      platform: 'meta',
+      ad_id: '1',
+      campaign: 'AI Motion designer',
+      name: 'nov26_motion_v1',
+      author: 'Anna',
+      date: '2026-12-01',
+      text: 'Тайтл незрозумілий',
+    },
+    { about: 'вакансія загалом', vacancy: 'AI Motion designer', author: 'Команда', date: '2026-12-01', text: 'Гіпотеза 1' },
+  ])
 })

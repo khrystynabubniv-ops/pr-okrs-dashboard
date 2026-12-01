@@ -9,7 +9,12 @@ import { CollapsiblePanel } from './PromoParts'
 //   toDraft(value) / fromDraft(draft)   convert between the content and what the editor works with
 //   editor(draft, setDraft)   renders the form
 //   edit                      the saved edit ({ updatedAt, updatedByName }) or null
+//   defaultOpen / resetLabel / resetConfirm / hint   for blocks that are not AI text (e.g. computed by code)
 export function EditablePanel({
+  defaultOpen = false,
+  resetLabel = 'Повернути AI',
+  resetConfirm = 'Повернути текст, згенерований AI? Правки команди в цьому блоці буде видалено.',
+  hint = 'Зміни побачить уся команда. «Повернути AI» поверне початковий текст.',
   title,
   badge,
   note,
@@ -25,7 +30,7 @@ export function EditablePanel({
   fromDraft,
   editor,
 }) {
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(defaultOpen)
   const [draft, setDraft] = useState(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -57,7 +62,7 @@ export function EditablePanel({
   }
 
   async function reset() {
-    if (!window.confirm('Повернути текст, згенерований AI? Правки команди в цьому блоці буде видалено.')) return
+    if (!window.confirm(resetConfirm)) return
 
     setBusy(true)
     setError('')
@@ -87,7 +92,7 @@ export function EditablePanel({
           {edit ? (
             <button type="button" className="er-button er-button-ghost pr-small-button" onClick={reset} disabled={busy}>
               <RotateCcw className="er-button-icon" />
-              Повернути AI
+              {resetLabel}
             </button>
           ) : null}
           <button type="button" className="er-button er-button-ghost pr-small-button" onClick={startEdit}>
@@ -123,7 +128,7 @@ export function EditablePanel({
       {editing ? (
         <>
           {editor(draft, setDraft)}
-          <p className="pr-editor-hint">Зміни побачить уся команда. «Повернути AI» поверне початковий текст.</p>
+          <p className="pr-editor-hint">{hint}</p>
         </>
       ) : (
         view(value)

@@ -55,3 +55,21 @@ test('sanitizeBlock rejects unknown blocks and empty content', () => {
   assert.throws(() => sanitizeBlock('nope', {}))
   assert.throws(() => sanitizeBlock('key', null))
 })
+
+test('sanitizeBlock keeps "did" items with a lead and text, drops empty ones', () => {
+  const result = sanitizeBlock('did', {
+    did: [
+      { lead: '  Просували 5 вакансій ', text: ' — AI Motion designer.  ' },
+      { lead: '', text: '   ' },
+      { lead: '', text: 'Без жирного початку' },
+    ],
+  })
+
+  assert.deepEqual(result, {
+    did: [
+      { lead: 'Просували 5 вакансій', text: ' — AI Motion designer.' },
+      { lead: '', text: 'Без жирного початку' },
+    ],
+  })
+  assert.equal(isBlock('did'), true)
+})

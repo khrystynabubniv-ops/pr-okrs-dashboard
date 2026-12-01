@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { AlertTriangle, ExternalLink, Megaphone, RefreshCw } from 'lucide-react'
+import { AlertTriangle, ArrowUpRight, ExternalLink, Megaphone, RefreshCw, Search } from 'lucide-react'
 import { CreativeModal } from '../components/promo/CreativeModal'
 import { PromoAnalysis, PromoRecs } from '../components/promo/PromoAnalysis'
 import { PromoDynamics, PromoKpis } from '../components/promo/PromoMetrics'
@@ -8,6 +8,7 @@ import { PromoDid, PromoKey } from '../components/promo/PromoNarrative'
 import { PromoVacancies } from '../components/promo/PromoVacancies'
 import { apiRequest } from '../lib/api'
 import {
+  COMPETITORS_BOARD_URL,
   PROMO_README_URL,
   PROMO_TYPE_FILTERS,
   appliesPath,
@@ -49,6 +50,25 @@ function LinkedInBanner({ status }) {
         {status.message ? <p>{status.message}</p> : null}
       </div>
     </div>
+  )
+}
+
+// Link to the competitor analysis board, between "Що зробили" and the vacancies.
+function CompetitorsLink() {
+  return (
+    <a className="pr-competitors" href={COMPETITORS_BOARD_URL} target="_blank" rel="noreferrer">
+      <span className="pr-competitors-icon" aria-hidden="true">
+        <Search />
+      </span>
+      <span className="pr-competitors-text">
+        <strong>Аналіз конкурентів</strong>
+        <span>Вакансійна реклама конкурентів у Meta Ad Library · борда в Miro</span>
+      </span>
+      <span className="pr-competitors-open">
+        Відкрити
+        <ArrowUpRight />
+      </span>
+    </a>
   )
 }
 
@@ -121,7 +141,8 @@ export function PromoPage({ selectedMonth }) {
     }
   }
 
-  async function handleRunAnalysis() {
+  // `dropBlock`: a team edit of that block is removed after the run, so the fresh AI text shows up.
+  async function handleRunAnalysis(dropBlock) {
     setRerunning(true)
     setAnalysisError('')
 
@@ -131,6 +152,7 @@ export function PromoPage({ selectedMonth }) {
         { method: 'POST' },
       )
       analysisState.setData(payload)
+      if (dropBlock && payload.edits?.[dropBlock]) await resetBlock(dropBlock)
     } catch (error) {
       setAnalysisError(error.message)
       analysisState.retry({ background: true })
@@ -337,7 +359,14 @@ export function PromoPage({ selectedMonth }) {
           <div className={`pr-stack${isSwitching ? ' pr-switching' : ''}`}>
             <PromoKpis report={data} />
             <PromoDynamics report={data} />
-            <PromoDid report={data} />
+            <PromoDid
+              report={data}
+              edit={edits.did}
+              canEdit={canEditBlocks}
+              onSave={saveBlock}
+              onReset={resetBlock}
+            />
+            {type === 'all' || type === 'vac' ? <CompetitorsLink /> : null}
             {data.vacancies.length ? (
               <PromoVacancies
                 report={data}
@@ -366,7 +395,7 @@ export function PromoPage({ selectedMonth }) {
               running={analysisRunning}
               canRun={data.counts.campaigns > 0}
               error={analysisError}
-              onRun={handleRunAnalysis}
+              onRun={() => handleRunAnalysis()}
               onOpen={openCreative}
               onSave={saveBlock}
               onReset={resetBlock}
@@ -376,6 +405,9 @@ export function PromoPage({ selectedMonth }) {
               edit={edits.recs}
               canEdit={canEditBlocks}
               running={analysisRunning}
+              canRun={data.counts.campaigns > 0}
+              error={analysisError}
+              onRun={handleRunAnalysis}
               onSave={saveBlock}
               onReset={resetBlock}
             />

@@ -1,9 +1,10 @@
-import { RefreshCw } from 'lucide-react'
+import { RefreshCw, Sparkles } from 'lucide-react'
 import {
   CREATIVE_LABELS,
   findCreative,
   formatAnalysisDate,
   pointsOf,
+  pluralUk,
   pointsToText,
   splitLead,
   textToPoints,
@@ -302,18 +303,71 @@ function RecsEditor({ draft, setDraft }) {
   )
 }
 
+function commentsNote(analysis) {
+  if (!analysis || analysis.status !== 'ok') return ''
+  const used = analysis.commentsUsed || 0
+  return used
+    ? `з урахуванням ${used} ${pluralUk(used, 'коментаря', 'коментарів', 'коментарів')} команди`
+    : 'лише за даними, без коментарів'
+}
+
 // "Висновки": what to put into the brief, scale / stop / retest, how to measure. Editable by the team.
-export function PromoRecs({ analysis, edit, canEdit, running, onSave, onReset }) {
+// "Аналізувати" reruns the AI: on data alone while there are no team comments, with the comments
+// as the priority context once they exist.
+export function PromoRecs({ analysis, edit, canEdit, running, canRun, error, onRun, onSave, onReset }) {
   const aiRecs = analysis?.status === 'ok' ? analysis.result?.recs || {} : {}
   const value = edit ? edit.content.recs || {} : aiRecs
   const simple = Boolean(value.repeat?.length || value.dont_repeat?.length)
   const hasContent = REC_TEXT_GROUPS.some((group) => value[group]?.length)
+  const ok = analysis?.status === 'ok'
+  const commentsChanged = ok && (analysis.commentsNow || 0) !== (analysis.commentsUsed || 0)
+
+  function run() {
+    if (
+      edit &&
+      !window.confirm('У блоці є правки команди. Після аналізу їх буде замінено новим текстом від AI. Продовжити?')
+    ) {
+      return
+    }
+    onRun(edit ? 'recs' : undefined)
+  }
+
+  const controls = (
+    <div className="pr-analysis-meta">
+      {ok && !edit ? <span className="pr-panel-note">{commentsNote(analysis)}</span> : null}
+      <button
+        type="button"
+        className="er-button er-button-ghost pr-small-button"
+        onClick={run}
+        disabled={running || !canRun}
+        title={
+          canRun
+            ? 'AI аналізує дані; якщо є коментарі команди — враховує їх як пріоритетні'
+            : 'Немає даних для аналізу'
+        }
+      >
+        <Sparkles className={`er-button-icon${running ? ' pr-spin' : ''}`} />
+        Аналізувати
+      </button>
+    </div>
+  )
 
   return (
     <EditablePanel
       title="Висновки та рекомендації"
       badge={<AiBadge />}
-      notice={running ? <RunningNotice /> : null}
+      controls={controls}
+      notice={
+        <>
+          {running ? <RunningNotice /> : null}
+          {error ? <p className="er-form-error">{error}</p> : null}
+          {commentsChanged && !running ? (
+            <p className="pr-quiet pr-outdated">
+              Коментарі команди змінились після аналізу. Натисніть «Аналізувати», щоб врахувати їх у рекомендаціях.
+            </p>
+          ) : null}
+        </>
+      }
       value={value}
       edit={edit}
       canEdit={canEdit}

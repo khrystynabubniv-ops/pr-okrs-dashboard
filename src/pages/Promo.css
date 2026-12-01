@@ -1174,9 +1174,14 @@ button.pr-preview:focus-visible {
   font-size: 12px;
 }
 
-.pr-comment-delete {
+.pr-comment-actions {
   display: inline-flex;
+  gap: 4px;
   margin-left: auto;
+}
+
+.pr-comment-action {
+  display: inline-flex;
   border: 0;
   background: transparent;
   padding: 2px;
@@ -1184,13 +1189,103 @@ button.pr-preview:focus-visible {
   cursor: pointer;
 }
 
+.pr-comment-action:hover {
+  color: var(--accent);
+}
+
 .pr-comment-delete:hover {
   color: var(--warn);
 }
 
-.pr-comment-delete svg {
+.pr-comment-action svg {
   width: 14px;
   height: 14px;
+}
+
+.pr-comment-edit {
+  display: grid;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.pr-comment-edit textarea {
+  width: 100%;
+  resize: vertical;
+}
+
+.pr-comment-edit-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* ---------- competitor analysis link ---------- */
+
+.pr-competitors {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  border: 1px dashed var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  padding: 12px 18px;
+  color: inherit;
+  text-decoration: none;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.pr-competitors:hover {
+  border-color: var(--accent);
+  background: var(--hover-soft);
+}
+
+.pr-competitors-icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--hover-soft);
+  color: var(--accent);
+}
+
+.pr-competitors-icon svg {
+  width: 17px;
+  height: 17px;
+}
+
+.pr-competitors-text {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+  gap: 2px;
+}
+
+.pr-competitors-text strong {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.pr-competitors-text span {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.pr-competitors-open {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.pr-competitors-open svg {
+  width: 15px;
+  height: 15px;
 }
 
 .pr-comment-text {

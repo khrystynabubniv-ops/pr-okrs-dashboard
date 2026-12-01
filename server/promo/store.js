@@ -129,7 +129,7 @@ export function createPromoStore({ createHttpError }) {
     async listComments(platform, adId) {
       ready()
       const result = await query(
-        `select id, platform, ad_id, author_id, author_name, text, created_at
+        `select id, platform, ad_id, author_id, author_name, text, created_at, edited_at
          from promo_creative_comments
          where platform = $1 and ad_id = $2 and deleted_at is null
          order by created_at asc`,
@@ -138,15 +138,57 @@ export function createPromoStore({ createHttpError }) {
       return result.rows.map(mapCommentRow)
     },
 
+    // All live comments of many targets at once (used as context for the AI analysis).
+    // pairs: [{ platform, adId }] -> [comment], oldest first.
+    async listCommentsFor(pairs) {
+      ready()
+      if (!pairs.length) return []
+
+      const wanted = new Set(pairs.map((pair) => `${pair.platform}:${pair.adId}`))
+      const result = await query(
+        `select id, platform, ad_id, author_id, author_name, text, created_at, edited_at
+         from promo_creative_comments
+         where platform = any($1::text[]) and ad_id = any($2::text[]) and deleted_at is null
+         order by created_at asc`,
+        [[...new Set(pairs.map((pair) => pair.platform))], [...new Set(pairs.map((pair) => pair.adId))]],
+      )
+      return result.rows
+        .filter((row) => wanted.has(`${row.platform}:${row.ad_id}`))
+        .map((row) => ({ ...mapCommentRow(row), adId: row.ad_id }))
+    },
+
     async addComment({ platform, adId, authorId, authorName, text }) {
       ready()
       const result = await query(
         `insert into promo_creative_comments (platform, ad_id, author_id, author_name, text)
          values ($1, $2, $3, $4, $5)
-         returning id, platform, ad_id, author_id, author_name, text, created_at`,
+         returning id, platform, ad_id, author_id, author_name, text, created_at, edited_at`,
         [platform, adId, authorId || null, authorName, text],
       )
       return mapCommentRow(result.rows[0])
+    },
+
+    // Returns { status: 'updated', comment } | { status: 'forbidden' } | { status: 'missing' }.
+    async updateComment({ platform, adId, id, userId, text }) {
+      ready()
+      const found = await query(
+        `select author_id from promo_creative_comments
+         where id::text = $1 and platform = $2 and ad_id = $3 and deleted_at is null`,
+        [id, platform, adId],
+      )
+      const row = found.rows[0]
+      if (!row) return { status: 'missing' }
+
+      const own = userId ? row.author_id === userId : row.author_id === null
+      if (!own) return { status: 'forbidden' }
+
+      const result = await query(
+        `update promo_creative_comments set text = $2, edited_at = now()
+         where id::text = $1
+         returning id, platform, ad_id, author_id, author_name, text, created_at, edited_at`,
+        [id, text],
+      )
+      return { status: 'updated', comment: mapCommentRow(result.rows[0]) }
     },
 
     // Returns 'deleted', 'forbidden' or 'missing'.
@@ -236,5 +278,6 @@ function mapCommentRow(row) {
     authorName: row.author_name || '',
     text: row.text,
     createdAt: new Date(row.created_at).toISOString(),
+    editedAt: row.edited_at ? new Date(row.edited_at).toISOString() : null,
   }
 }

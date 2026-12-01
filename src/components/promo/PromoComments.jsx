@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Trash2 } from 'lucide-react'
+import { Pencil, Trash2 } from 'lucide-react'
 import { apiRequest } from '../../lib/api'
 import { formatAnalysisDate, initials } from '../../lib/promo'
 
@@ -11,6 +11,9 @@ export function Comments({ listPath, itemPath, focus, onCountChange, note }) {
   const [draft, setDraft] = useState('')
   const [posting, setPosting] = useState(false)
   const [error, setError] = useState('')
+  // { id, text } of the comment being edited, or null.
+  const [editing, setEditing] = useState(null)
+  const [saving, setSaving] = useState(false)
   const sectionRef = useRef(null)
   const textareaRef = useRef(null)
   // The parent passes a fresh callback on every render; keep it out of the effect deps.
@@ -81,6 +84,41 @@ export function Comments({ listPath, itemPath, focus, onCountChange, note }) {
     }
   }
 
+  function startEdit(comment) {
+    setEditing({ id: comment.id, text: comment.text })
+    setError('')
+  }
+
+  async function saveEdit() {
+    const text = editing?.text.trim()
+    if (!text || saving) return
+
+    setSaving(true)
+    setError('')
+
+    try {
+      const payload = await apiRequest(itemPath(editing.id), {
+        method: 'PATCH',
+        body: JSON.stringify({ text }),
+      })
+      setComments((current) => current.map((item) => (item.id === editing.id ? payload.comment : item)))
+      setEditing(null)
+    } catch (requestError) {
+      setError(requestError.message)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  function handleEditKeyDown(event) {
+    if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+      event.preventDefault()
+      saveEdit()
+    } else if (event.key === 'Escape') {
+      setEditing(null)
+    }
+  }
+
   function handleKeyDown(event) {
     if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
       event.preventDefault()
@@ -106,19 +144,68 @@ export function Comments({ listPath, itemPath, focus, onCountChange, note }) {
               <div>
                 <div className="pr-comment-head">
                   <strong>{comment.authorName}</strong>
-                  <span>{formatAnalysisDate(comment.createdAt)}</span>
-                  {comment.mine ? (
-                    <button
-                      type="button"
-                      className="pr-comment-delete"
-                      onClick={() => remove(comment)}
-                      aria-label="Видалити коментар"
-                    >
-                      <Trash2 />
-                    </button>
+                  <span>
+                    {formatAnalysisDate(comment.createdAt)}
+                    {comment.editedAt ? ' · змінено' : ''}
+                  </span>
+                  {comment.mine && editing?.id !== comment.id ? (
+                    <span className="pr-comment-actions">
+                      <button
+                        type="button"
+                        className="pr-comment-action"
+                        onClick={() => startEdit(comment)}
+                        aria-label="Редагувати коментар"
+                        title="Редагувати"
+                      >
+                        <Pencil />
+                      </button>
+                      <button
+                        type="button"
+                        className="pr-comment-action pr-comment-delete"
+                        onClick={() => remove(comment)}
+                        aria-label="Видалити коментар"
+                        title="Видалити"
+                      >
+                        <Trash2 />
+                      </button>
+                    </span>
                   ) : null}
                 </div>
-                <p className="pr-comment-text">{comment.text}</p>
+                {editing?.id === comment.id ? (
+                  <div className="pr-comment-edit">
+                    <textarea
+                      className="er-input"
+                      rows={3}
+                      value={editing.text}
+                      maxLength={2000}
+                      autoFocus
+                      onChange={(event) => setEditing({ ...editing, text: event.target.value })}
+                      onKeyDown={handleEditKeyDown}
+                    />
+                    <div className="pr-comment-edit-actions">
+                      <button
+                        type="button"
+                        className="er-button er-button-ghost pr-small-button"
+                        onClick={() => setEditing(null)}
+                        disabled={saving}
+                      >
+                        Скасувати
+                      </button>
+                      <button
+                        type="button"
+                        className="er-button er-button-primary pr-small-button"
+                        onClick={saveEdit}
+                        disabled={saving || !editing.text.trim()}
+                        title="⌘/Ctrl + Enter"
+                      >
+                        {saving ? <span className="er-spinner" /> : null}
+                        Зберегти
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <p className="pr-comment-text">{comment.text}</p>
+                )}
               </div>
             </li>
           ))}

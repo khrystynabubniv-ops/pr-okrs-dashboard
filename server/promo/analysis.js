@@ -6,11 +6,16 @@ import {
   buildCampaigns,
   CAMPAIGN_TYPES,
   formatMoney,
+  vacancyKey,
 } from './calc.js'
 
 const MAX_IMAGES = 8
 const MAX_IMAGE_BYTES = 3 * 1024 * 1024
 const ALLOWED_IMAGE_HOST = /(^|\.)(fbcdn\.net|facebook\.com|fbsbx\.com|cdninstagram\.com|licdn\.com)$/i
+const MAX_COMMENTS = 60
+const MAX_COMMENT_CHARS = 800
+// Vacancy-wide comments are stored with this platform (see routes.js).
+const VACANCY_COMMENTS = 'vacancy'
 const UTM_MEASURE_TIP =
   'Додавати в посилання кожного оголошення utm_content з назвою оголошення — тоді заявки в Ashby можна буде рахувати по креативах, а не лише по кампанії.'
 
@@ -28,6 +33,7 @@ const SYSTEM_PROMPT = [
   'Креативи однієї вакансії можуть бути розділені на A/B-тести (поле ab_test_group: З CV / Без CV, General / Lookalike): порівнюй групи між собою, а лідерів і слабких визнач усередині групи.',
   'Назви метрик пиши англійською, як у маркетинговій термінології: CTR, CPC (не «ціна кліку» чи «вартість кліку»), Spend, Clicks, Impressions, Reach, CPF (cost per follower), Hook rate, Hold rate, Cost per apply. Решту тексту пиши українською.',
   'Якщо даних замало для висновку — чесно скажи про це, а не вигадуй.',
+  'Коментарі команди (якщо є у вхідних даних) — пріоритетний контекст: це спостереження, гіпотези й плани людей, які ведуть кампанії. Висновки (key) і особливо рекомендації (recs) мають їх враховувати: підхопи гіпотези й плани команди, перетвори їх на конкретні дії й метрики для перевірки, не суперечь їм без опори на цифри. Якщо цифри розходяться з коментарем — скажи про це прямо. Числа з коментарів не видавай за пораховані кодом. Якщо коментарів немає — аналізуй лише дані.',
 ].join('\n')
 
 function trimText(value, max) {
@@ -65,6 +71,48 @@ function aiInput(campaigns, currency) {
       ...(item.holdRate !== null ? { hold_rate_pct: Number(item.holdRate.toFixed(1)) } : {}),
     })),
   }))
+}
+
+// Team comments on the analysed creatives and vacancies, in a compact form for the prompt.
+function commentTargets(monthKey, campaigns) {
+  const creatives = campaigns.flatMap((campaign) =>
+    campaign.creatives.map((item) => ({ platform: item.platform || 'meta', adId: item.adId })),
+  )
+  const vacancies = [
+    ...new Set(campaigns.filter((campaign) => campaign.type === 'vac').map((campaign) => vacancyKey(campaign.title))),
+  ].map((key) => ({ platform: VACANCY_COMMENTS, adId: `${monthKey}:${key}` }))
+
+  return [...creatives, ...vacancies]
+}
+
+export function commentsInput(comments, campaigns, monthKey) {
+  const creativeNames = new Map(
+    campaigns.flatMap((campaign) =>
+      campaign.creatives.map((item) => [`${item.platform || 'meta'}:${item.adId}`, { campaign: campaign.title, name: item.name }]),
+    ),
+  )
+  const vacancyTitles = new Map(
+    campaigns.map((campaign) => [`${monthKey}:${vacancyKey(campaign.title)}`, campaign.title]),
+  )
+
+  return comments.slice(-MAX_COMMENTS).map((comment) => {
+    const about =
+      comment.platform === VACANCY_COMMENTS
+        ? { about: 'вакансія загалом', vacancy: vacancyTitles.get(comment.adId) || comment.adId.split(':').slice(1).join(':') }
+        : {
+            about: 'креатив',
+            platform: comment.platform,
+            ad_id: comment.adId,
+            ...(creativeNames.get(`${comment.platform}:${comment.adId}`) || {}),
+          }
+
+    return {
+      ...about,
+      author: comment.authorName || 'Команда',
+      date: String(comment.createdAt || '').slice(0, 10),
+      text: trimText(comment.text, MAX_COMMENT_CHARS),
+    }
+  })
 }
 
 async function downloadImage(url) {
@@ -213,9 +261,21 @@ export function createPromoAnalysis({ store, generateJsonViaAi, isAiConfigured, 
     if (!latest) return null
 
     const campaigns = snapshot ? buildCampaigns(snapshot, type) : []
+    // How many team comments exist now, so the page can suggest a rerun once new ones appear.
+    let commentsNow = 0
+    if (campaigns.length) {
+      try {
+        commentsNow = Math.min(MAX_COMMENTS, (await store.listCommentsFor(commentTargets(monthKey, campaigns))).length)
+      } catch {
+        commentsNow = 0
+      }
+    }
+
     return {
       ...latest,
       outdated: snapshot ? latest.inputHash !== analysisInputHash(campaigns) : false,
+      commentsUsed: Number(latest.result?.commentsUsed) || 0,
+      commentsNow,
     }
   }
 
@@ -227,10 +287,18 @@ export function createPromoAnalysis({ store, generateJsonViaAi, isAiConfigured, 
 
     const inputHash = analysisInputHash(campaigns)
     const { images, captions } = await collectImages(campaigns)
+    const comments = commentsInput(
+      await store.listCommentsFor(commentTargets(monthKey, campaigns)),
+      campaigns,
+      monthKey,
+    )
     const text = [
       `Місяць: ${monthKey}. Тип кампаній: ${type === 'all' ? 'усі' : CAMPAIGN_TYPES[type].label}. Валюта: ${snapshot.currency || 'USD'} (${formatMoney(1, snapshot.currency || 'USD')}).`,
       captions.length ? `Підписи до доданих зображень:\n${captions.join('\n')}` : 'Зображень немає: аналізуй тільки тексти й метрики.',
       `Дані, пораховані кодом:\n${JSON.stringify(aiInput(campaigns, snapshot.currency || 'USD'), null, 2)}`,
+      comments.length
+        ? `Коментарі команди (ПРІОРИТЕТНИЙ контекст для висновків і рекомендацій):\n${JSON.stringify(comments, null, 2)}`
+        : 'Коментарів команди поки немає: висновки й рекомендації роби лише на основі даних.',
     ].join('\n\n')
 
     let lastError = null
@@ -240,7 +308,7 @@ export function createPromoAnalysis({ store, generateJsonViaAi, isAiConfigured, 
       try {
         const output = await generateJsonViaAi({ system: SYSTEM_PROMPT, text, images, maxTokens: 3500 })
         model = output.model
-        const result = validateAnalysis(output.json, campaigns)
+        const result = { ...validateAnalysis(output.json, campaigns), commentsUsed: comments.length }
         return store.insertAnalysis({ monthKey, type, userId, model, inputHash, result, status: 'ok' })
       } catch (error) {
         lastError = error

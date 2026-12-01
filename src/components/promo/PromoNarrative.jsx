@@ -1,20 +1,86 @@
 import { RefreshCw } from 'lucide-react'
 import { pluralUk, pointsOf, pointsToText, textToPoints } from '../../lib/promo'
 import { AddButton, EditablePanel, PointsField, RemoveButton, TextField } from './PromoEditable'
-import { AiBadge, CodeBadge, Panel } from './PromoParts'
+import { AiBadge, CodeBadge } from './PromoParts'
 
-export function PromoDid({ report }) {
+const EMPTY_DID = { lead: '', text: '' }
+// The computed text starts with " — " after the bold lead; the editor works without it.
+const stripDash = (text) => String(text || '').replace(/^\s*[—–-]\s*/, '')
+
+function DidEditor({ draft, setDraft }) {
+  const update = (index, patch) =>
+    setDraft(draft.map((item, itemIndex) => (itemIndex === index ? { ...item, ...patch } : item)))
+
   return (
-    <Panel title="Що зробили за період" badge={<CodeBadge />}>
-      <ol className="pr-did">
-        {report.did.map((item) => (
-          <li key={item.lead}>
-            <b>{item.lead}</b>
-            {item.text}
-          </li>
-        ))}
-      </ol>
-    </Panel>
+    <div className="pr-editor">
+      {draft.map((item, index) => (
+        <div className="pr-editor-item" key={index}>
+          <div className="pr-editor-item-head">
+            <span className="pr-key-number">{index + 1}</span>
+            <TextField
+              label="Початок (жирним)"
+              value={item.lead}
+              placeholder="Просували 5 вакансій"
+              onChange={(lead) => update(index, { lead })}
+            />
+            <RemoveButton
+              label="Видалити пункт"
+              onClick={() => setDraft(draft.filter((_, itemIndex) => itemIndex !== index))}
+            />
+          </div>
+          <PointsField label="Текст" value={item.text} onChange={(text) => update(index, { text })} />
+        </div>
+      ))}
+      <AddButton onClick={() => setDraft([...draft, { ...EMPTY_DID }])}>Додати пункт</AddButton>
+    </div>
+  )
+}
+
+// "Що зробили за період": computed by code, the team can rewrite it (the edit wins until reset).
+export function PromoDid({ report, edit, canEdit, onSave, onReset }) {
+  const value = edit ? edit.content.did || [] : report.did
+
+  return (
+    <EditablePanel
+      title="Що зробили за період"
+      badge={edit ? null : <CodeBadge />}
+      defaultOpen
+      resetLabel="Повернути розрахунок"
+      resetConfirm="Повернути текст, розрахований кодом? Правки команди в цьому блоці буде видалено."
+      hint="Зміни побачить уся команда. «Повернути розрахунок» поверне текст, порахований кодом."
+      value={value}
+      edit={edit}
+      canEdit={canEdit}
+      onSave={(content) => onSave('did', content)}
+      onReset={() => onReset('did')}
+      toDraft={(items) =>
+        items.length ? items.map((item) => ({ lead: item.lead || '', text: stripDash(item.text) })) : [{ ...EMPTY_DID }]
+      }
+      fromDraft={(draft) => ({
+        did: draft
+          .map((item) => {
+            const lead = item.lead.trim()
+            const text = item.text.trim()
+            return { lead, text: lead && text ? ` — ${text}` : text }
+          })
+          .filter((item) => item.lead || item.text),
+      })}
+      editor={(draft, setDraft) => <DidEditor draft={draft} setDraft={setDraft} />}
+      view={(items) =>
+        items.length ? (
+          <ol className="pr-did">
+            {items.map((item, index) => (
+              <li key={`${index}:${item.lead}`}>
+                {item.lead ? <b>{item.lead}</b> : null}
+                {item.text}
+              </li>
+            ))}
+          </ol>
+        ) : (
+          <p className="pr-quiet">Порожньо</p>
+        )
+      }
+    />
   )
 }
 

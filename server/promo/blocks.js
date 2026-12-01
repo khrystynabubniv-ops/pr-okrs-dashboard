@@ -3,8 +3,9 @@
 //   key      -> { key: [{ title, points[] }] }
 //   findings -> { works: [finding], fails: [finding] }   finding = { kind, title, points[], examples[] }
 //   recs     -> { recs: { brief, scale_stop_retest, repeat, dont_repeat, measure } }
+//   did      -> { did: [{ lead, text }] }   "Що зробили за період" (computed by code, editable too)
 
-export const BLOCKS = ['key', 'findings', 'recs']
+export const BLOCKS = ['key', 'findings', 'recs', 'did']
 
 const AD_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/
 const REC_GROUPS = ['brief', 'scale_stop_retest', 'repeat', 'dont_repeat', 'measure']
@@ -18,6 +19,8 @@ const LIMITS = {
   metric: 120,
   rec: 600,
   recs: 12,
+  didLead: 200,
+  didText: 1500,
 }
 
 function trimText(value, max) {
@@ -72,6 +75,16 @@ function cleanRecs(recs) {
   return clean
 }
 
+function cleanDid(list) {
+  return (Array.isArray(list) ? list : [])
+    .map((item) => ({
+      lead: trimText(item?.lead, LIMITS.didLead),
+      text: String(item?.text ?? '').replace(/\s+$/, '').slice(0, LIMITS.didText),
+    }))
+    .filter((item) => item.lead || item.text.trim())
+    .slice(0, LIMITS.items)
+}
+
 export function isBlock(block) {
   return BLOCKS.includes(block)
 }
@@ -82,6 +95,7 @@ export function sanitizeBlock(block, content) {
   if (!content || typeof content !== 'object' || Array.isArray(content)) throw new Error('Порожній вміст блоку.')
 
   if (block === 'key') return { key: cleanKey(content.key) }
+  if (block === 'did') return { did: cleanDid(content.did) }
   if (block === 'findings') return { works: cleanFindings(content.works), fails: cleanFindings(content.fails) }
   return { recs: cleanRecs(content.recs) }
 }
