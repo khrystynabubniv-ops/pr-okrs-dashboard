@@ -807,10 +807,21 @@ button.pr-preview:focus-visible {
   border-radius: 12px;
 }
 
+/* The whole creative is shown (4:5 and other ratios are not cropped), so the text on it stays readable. */
 .pr-preview img {
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
+}
+
+/* In the creative modal the image keeps its own proportions. */
+.pr-preview-large:has(img) {
+  aspect-ratio: auto;
+}
+
+.pr-preview-large img {
+  height: auto;
+  max-height: 72vh;
 }
 
 .pr-preview-empty {

@@ -198,7 +198,7 @@ test('creativeImageHashes puts feed-placement images first', () => {
   assert.deepEqual(hashes, ['square', 'main', 'story'])
 })
 
-test('pickSquareImage takes the most square image and skips 9:16', () => {
+test('pickSquareImage takes the most square image, 9:16 only as a last resort', () => {
   const images = {
     story: { url: 'https://x/story.jpg', width: 1080, height: 1920 },
     portrait: { url: 'https://x/portrait.jpg', width: 1080, height: 1350 },
@@ -207,6 +207,6 @@ test('pickSquareImage takes the most square image and skips 9:16', () => {
 
   assert.equal(pickSquareImage(['story', 'portrait', 'square'], images), 'https://x/square.jpg')
   assert.equal(pickSquareImage(['story', 'portrait'], images), 'https://x/portrait.jpg')
-  assert.equal(pickSquareImage(['story'], images), '')
+  assert.equal(pickSquareImage(['story'], images), 'https://x/story.jpg')
   assert.equal(pickSquareImage(['missing'], images), '')
 })

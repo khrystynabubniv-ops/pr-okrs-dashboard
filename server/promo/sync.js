@@ -35,7 +35,7 @@ const CREATIVE_FIELDS = 'id,thumbnail_url,image_url,body,title,object_type,video
 const CREATIVE_IMAGE_FIELDS = `${CREATIVE_FIELDS},image_hash,object_story_spec`
 const IDS_PER_CALL = 50
 const HASHES_PER_CALL = 50
-// Accept anything from 4:5 (feed portrait) to 1.91:1; the closest to 1:1 wins.
+// Feed ratios are 4:5 (portrait) to 1.91:1; the closest to 1:1 wins.
 const MIN_FEED_RATIO = 0.75
 const MAX_FEED_RATIO = 2
 const INVALID_FIELD_PATTERN =
@@ -92,7 +92,9 @@ export function creativeImageHashes(creative = {}) {
     .filter((hash, index, all) => hash && all.indexOf(hash) === index)
 }
 
-// images: [{ hash, url, width, height }] in preference order -> the URL of the most square one.
+// images: { hash: { url, width, height } }, hashes in preference order -> the URL of the most square
+// full-size image. A feed ratio (4:5 … 1.91:1) is preferred; otherwise any full image beats Meta's
+// thumbnail, which is a cropped 600×600 square.
 export function pickSquareImage(hashes, imagesByHash) {
   let best = null
 
@@ -103,9 +105,8 @@ export function pickSquareImage(hashes, imagesByHash) {
     if (!image?.url || !width || !height) return
 
     const ratio = width / height
-    if (ratio < MIN_FEED_RATIO || ratio > MAX_FEED_RATIO) return
-
-    const distance = Math.abs(Math.log(ratio))
+    const outside = ratio < MIN_FEED_RATIO || ratio > MAX_FEED_RATIO
+    const distance = Math.abs(Math.log(ratio)) + (outside ? 10 : 0)
     if (!best || distance < best.distance - 0.01 || (Math.abs(distance - best.distance) <= 0.01 && order < best.order)) {
       best = { url: image.url, distance, order }
     }
