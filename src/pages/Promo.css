@@ -1752,44 +1752,65 @@ button.pr-preview:focus-visible {
 
 /* ---------- manual followers ---------- */
 
-.pr-follows-input {
-  display: grid;
-  gap: 4px;
-  max-width: 260px;
-  margin-top: 10px;
-  font-size: 12px;
+.pr-follows-tile {
+  display: block;
+  width: 100%;
+  border: 1px dashed var(--accent);
+  border-radius: 8px;
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
+  text-align: left;
+  padding: 7px 9px;
+  cursor: pointer;
 }
 
-.pr-follows-input span {
-  color: var(--accent-d);
-  font-size: 11px;
+.pr-creative-metrics .pr-follows-tile {
+  border: 0;
+  border-radius: 0;
+  background: var(--surface-2);
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
+.pr-follows-tile:hover,
+.pr-follows-tile:focus-visible {
+  background: rgb(var(--accent-soft-rgb));
+  outline: none;
+}
+
+.pr-follows-tile strong {
+  display: block;
+  margin-top: 3px;
+  font-family: var(--font-display);
+  font-size: 15px;
   font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  font-variant-numeric: tabular-nums;
 }
 
-.pr-follows-input em {
-  color: var(--muted);
-  font-style: normal;
+.pr-creative-metrics .pr-follows-tile strong,
+.pr-creative-metrics .pr-follows-tile input {
+  margin-top: 2px;
+  font-size: 13.5px;
 }
 
-.pr-follows-input.compact {
-  max-width: none;
-  margin-top: 0;
-  grid-template-columns: auto 1fr;
-  align-items: center;
-  column-gap: 10px;
+.pr-follows-tile input::-webkit-inner-spin-button,
+.pr-follows-tile input::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
 }
 
-.pr-follows-input.compact span {
-  font-size: 10px;
-}
-
-.pr-follows-input.compact .er-input {
-  min-height: 0;
-  padding: 6px 10px;
-}
-
-.pr-follows-input.compact em {
-  grid-column: 1 / -1;
+.pr-follows-tile input {
+  -moz-appearance: textfield;
+  width: 100%;
+  margin-top: 2px;
+  border: 0;
+  border-bottom: 1px solid var(--accent);
+  background: transparent;
+  color: inherit;
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 700;
+  padding: 1px 0;
+  outline: none;
 }

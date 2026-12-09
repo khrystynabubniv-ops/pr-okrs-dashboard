@@ -3,53 +3,90 @@ import { ChevronDown, ChevronUp, MessageSquare } from 'lucide-react'
 import { commentsLabel, creativeMetrics, formatMoney } from '../../lib/promo'
 import { CreativePreview } from './PromoParts'
 
-// Followers typed in from Ads Manager ("Читачі в Instagram") for a follower campaign or one of its ads:
-// Meta's API does not report Instagram follows. Saved on blur / Enter; empty removes the value.
-export function FollowsInput({ target, onSave, label, hint, placeholder = 'внести', compact = false }) {
-  const initial = target.followsManual ?? ''
-  const [value, setValue] = useState(String(initial))
+// Followers tile that turns into an input on click: Meta's API does not report Instagram follows,
+// so the number from Ads Manager ("Читачі в Instagram") is typed in. Saved on blur / Enter,
+// Escape cancels, empty removes the value.
+function FollowsTile({ metric, target, onSave }) {
+  const [editing, setEditing] = useState(false)
+  const [value, setValue] = useState('')
   const [state, setState] = useState('')
+
+  function start() {
+    setValue(String(target.followsManual ?? ''))
+    setState('')
+    setEditing(true)
+  }
 
   async function save() {
     const trimmed = value.trim()
-    if (trimmed === String(initial)) return
+    if (trimmed === String(target.followsManual ?? '')) {
+      setEditing(false)
+      return
+    }
     if (trimmed !== '' && !/^\d+$/.test(trimmed)) {
-      setState('ціле число від 0')
+      setState('ціле число')
       return
     }
 
-    setState('збереження…')
+    setState('…')
     try {
       await onSave(target, trimmed === '' ? null : Number(trimmed))
-      setState('збережено')
+      setState('')
+      setEditing(false)
     } catch (error) {
-      setState(`не збережено: ${error.message}`)
+      setState('не збережено')
+      window.alert(`Followers не збережено: ${error.message}`)
     }
   }
 
+  if (editing) {
+    return (
+      <div className="pr-follows-tile editing">
+        <span>{metric.label}{state ? ` · ${state}` : ''}</span>
+        <input
+          type="number"
+          min="0"
+          step="1"
+          inputMode="numeric"
+          autoFocus
+          placeholder="з Ads Manager"
+          aria-label={`Followers: ${target.title || target.name}`}
+          value={value}
+          onChange={(event) => setValue(event.target.value)}
+          onBlur={save}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') event.currentTarget.blur()
+            if (event.key === 'Escape') setEditing(false)
+          }}
+        />
+      </div>
+    )
+  }
+
   return (
-    <label className={`pr-follows-input${compact ? ' compact' : ''}`}>
-      <span>{label}</span>
-      <input
-        type="number"
-        min="0"
-        step="1"
-        inputMode="numeric"
-        className="er-input"
-        placeholder={placeholder}
-        aria-label={`Followers: ${target.title || target.name}`}
-        value={value}
-        onChange={(event) => {
-          setValue(event.target.value)
-          setState('')
-        }}
-        onBlur={save}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter') event.currentTarget.blur()
-        }}
-      />
-      {state || hint ? <em>{state || hint}</em> : null}
-    </label>
+    <button
+      type="button"
+      className="pr-follows-tile"
+      onClick={start}
+      title="Клікніть, щоб внести «Читачі в Instagram» з Ads Manager — Meta не віддає їх через API"
+    >
+      <span>{metric.label}</span>
+      <strong>{metric.value}</strong>
+    </button>
+  )
+}
+
+// Metric tiles; the Followers tile is editable when onFollows is given.
+function MetricList({ metrics, target, onFollows }) {
+  return metrics.map((metric) =>
+    metric.edit === 'follows' && onFollows && target?.followsKey ? (
+      <FollowsTile key={metric.label} metric={metric} target={target} onSave={onFollows} />
+    ) : (
+      <div key={metric.label}>
+        <span>{metric.label}</span>
+        <strong>{metric.value}</strong>
+      </div>
+    ),
   )
 }
 
@@ -74,22 +111,8 @@ export function CreativeCard({ creative, type, currency, onOpen, onFollows }) {
         </p>
       </div>
       <div className="pr-creative-metrics">
-        {metrics.map((metric) => (
-          <div key={metric.label}>
-            <span>{metric.label}</span>
-            <strong>{metric.value}</strong>
-          </div>
-        ))}
+        <MetricList metrics={metrics} target={creative} onFollows={onFollows} />
       </div>
-      {onFollows && creative.followsKey ? (
-        <FollowsInput
-          key={`${creative.followsKey}:${creative.followsManual ?? ''}`}
-          target={creative}
-          onSave={onFollows}
-          label="Followers креативу"
-          compact
-        />
-      ) : null}
       <button
         type="button"
         className={`pr-comment-chip${creative.commentsCount ? ' has' : ''}`}
@@ -102,15 +125,10 @@ export function CreativeCard({ creative, type, currency, onOpen, onFollows }) {
   )
 }
 
-export function MetricTiles({ metrics }) {
+export function MetricTiles({ metrics, target, onFollows }) {
   return (
     <div className="pr-campaign-metrics">
-      {metrics.map((metric) => (
-        <div key={metric.label}>
-          <span>{metric.label}</span>
-          <strong>{metric.value}</strong>
-        </div>
-      ))}
+      <MetricList metrics={metrics} target={target} onFollows={onFollows} />
     </div>
   )
 }

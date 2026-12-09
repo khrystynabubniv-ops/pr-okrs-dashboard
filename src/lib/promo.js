@@ -206,7 +206,7 @@ export function formatDelta(value, previousMonthKey, { inverse = false, kind = '
 export function creativeMetrics(creative, campaignType, currency) {
   if (campaignType === 'subs') {
     return [
-      { label: 'Followers', value: creative.follows ? `+${formatInt(creative.follows)}` : '—' },
+      { label: 'Followers', value: creative.follows ? `+${formatInt(creative.follows)}` : '—', edit: 'follows' },
       { label: 'CPF', value: creative.follows ? formatUnitMoney(creative.cpf, currency) : '—' },
       { label: 'CTR', value: formatPercent(creative.ctr) },
     ]
@@ -223,7 +223,7 @@ export function campaignMetrics(campaign, currency) {
   if (campaign.type === 'subs') {
     return [
       { label: 'Spend', value: formatMoney(campaign.spend, currency) },
-      { label: 'Followers', value: campaign.follows ? `+${formatInt(campaign.follows)}` : '—' },
+      { label: 'Followers', value: campaign.follows ? `+${formatInt(campaign.follows)}` : '—', edit: 'follows' },
       { label: 'CPF', value: campaign.follows ? formatUnitMoney(campaign.cpf, currency) : '—' },
       { label: 'Clicks', value: formatInt(campaign.clicks) },
     ]

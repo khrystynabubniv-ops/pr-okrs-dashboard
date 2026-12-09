@@ -4,7 +4,7 @@ import {
   formatInt,
   pluralUk,
 } from '../../lib/promo'
-import { CreativeGrid, FollowsInput, MetricTiles } from './PromoCreatives'
+import { CreativeGrid, MetricTiles } from './PromoCreatives'
 import { Panel, PlatformBadge, TypeTag } from './PromoParts'
 
 // "Інші кампанії": everything that is not a vacancy (subscribers, awareness, unrecognized).
@@ -29,21 +29,7 @@ export function PromoCampaigns({ report, onOpen, onFollows }) {
                 {campaign.type !== 'other' ? ` · ${campaignMonthWord(report.month)}` : ''}
               </h3>
               <p className="pr-campaign-name">{campaign.name}</p>
-              <MetricTiles metrics={campaignMetrics(campaign, currency)} />
-              {campaign.type === 'subs' && campaign.followsKey && onFollows ? (
-                <FollowsInput
-                  key={`${report.month}:${campaign.followsKey}:${campaign.followsManual ?? ''}`}
-                  target={campaign}
-                  onSave={onFollows}
-                  label="Followers кампанії"
-                  placeholder={
-                    campaign.followsFromCreatives !== null && campaign.followsFromCreatives !== undefined
-                      ? `сума креативів: ${formatInt(campaign.followsFromCreatives)}`
-                      : 'внести'
-                  }
-                  hint="«Читачі в Instagram» за місяць — загалом або по креативах нижче · Meta не віддає їх через API"
-                />
-              ) : null}
+              <MetricTiles metrics={campaignMetrics(campaign, currency)} target={campaign} onFollows={onFollows} />
               {campaign.type === 'other' ? (
                 <p className="pr-rename-hint">
                   Перейменуйте кампанію за шаблоном <code>UNI | Вакансія | Назва | ММ.РРРР</code>
