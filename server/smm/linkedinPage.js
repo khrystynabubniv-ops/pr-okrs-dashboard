@@ -17,6 +17,8 @@ const POSTS_PAGE_SIZE = 50
 const MAX_PAGES = 20
 const POST_STATS_BATCH = 20
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024
+// Document (PDF carousel) posts: we keep the PDF and the browser draws its first page.
+const MAX_DOCUMENT_BYTES = 25 * 1024 * 1024
 
 export function getLinkedInPageConfig(env = process.env) {
   const accessToken = String(env.LINKEDIN_ACCESS_TOKEN || '').trim()
@@ -327,7 +329,7 @@ export function createLinkedInPageClient({ createHttpError, fetchImpl = fetch })
     return stats
   }
 
-  // Temporary download URL of an image/video thumbnail -> bytes we can keep.
+  // Temporary download URL of an image, video thumbnail or document PDF -> bytes we can keep.
   async function downloadMedia(config, mediaUrn) {
     if (!mediaUrn) return null
 
@@ -337,15 +339,21 @@ export function createLinkedInPageClient({ createHttpError, fetchImpl = fetch })
         downloadUrl = (await request(config, `images/${encodeUrn(mediaUrn)}`)).downloadUrl || ''
       } else if (mediaUrn.startsWith('urn:li:video:')) {
         downloadUrl = (await request(config, `videos/${encodeUrn(mediaUrn)}`)).thumbnail || ''
+      } else if (mediaUrn.startsWith('urn:li:document:')) {
+        downloadUrl = (await request(config, `documents/${encodeUrn(mediaUrn)}`)).downloadUrl || ''
       }
       if (!downloadUrl) return null
 
       const response = await fetchImpl(downloadUrl, { signal: AbortSignal.timeout(config.timeoutMs) })
       if (!response.ok) return null
-      const contentType = response.headers.get('content-type') || 'image/jpeg'
-      if (!contentType.startsWith('image/')) return null
+      const isDocument = mediaUrn.startsWith('urn:li:document:')
+      const contentType = isDocument
+        ? 'application/pdf'
+        : response.headers.get('content-type') || 'image/jpeg'
+      if (!isDocument && !contentType.startsWith('image/')) return null
       const bytes = Buffer.from(await response.arrayBuffer())
-      if (!bytes.length || bytes.length > MAX_IMAGE_BYTES) return null
+      if (!bytes.length || bytes.length > (isDocument ? MAX_DOCUMENT_BYTES : MAX_IMAGE_BYTES)) return null
+      if (isDocument && bytes.subarray(0, 5).toString() !== '%PDF-') return null
       return { contentType, bytes }
     } catch (error) {
       if (isFatalLinkedInError(error)) throw error

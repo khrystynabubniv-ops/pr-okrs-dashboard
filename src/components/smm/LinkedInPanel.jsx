@@ -3,6 +3,7 @@ import { AlertTriangle, ExternalLink, Info, Pencil, RefreshCw } from 'lucide-rea
 import { apiRequest } from '../../lib/api'
 import { formatNumber } from '../../lib/smmData'
 import { formatDateShort, formatDateTime } from '../../lib/smmFormat'
+import { PdfCover } from './PdfCover'
 
 const COMMENT_HINT =
   "Необов'язково. Тут можна лишити свою примітку до місяця, наприклад, чому просіли покази."
@@ -211,7 +212,9 @@ function LinkedInPostCard({ post }) {
       aria-label={`Відкрити пост від ${formatDateShort(post.publishedAt)} на LinkedIn`}
     >
       <div className="sm-post-cover">
-        {post.imageUrl && !imageFailed ? (
+        {post.imageUrl && !imageFailed && post.imageKind === 'pdf' ? (
+          <PdfCover src={post.imageUrl} onError={() => setImageFailed(true)} />
+        ) : post.imageUrl && !imageFailed ? (
           <img src={post.imageUrl} alt="" loading="lazy" onError={() => setImageFailed(true)} />
         ) : (
           <span>Без картинки</span>

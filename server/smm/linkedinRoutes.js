@@ -90,6 +90,7 @@ export function registerSmmLinkedInRoutes(app, { asyncHandler, createHttpError, 
         imageUrl: post.mediaUrn
           ? `/api/smm/linkedin/image?urn=${encodeURIComponent(post.mediaUrn)}`
           : '',
+        imageKind: post.mediaUrn?.startsWith('urn:li:document:') ? 'pdf' : 'image',
       })),
       comment: comment || null,
     }
@@ -138,7 +139,7 @@ export function registerSmmLinkedInRoutes(app, { asyncHandler, createHttpError, 
 
   app.get('/api/smm/linkedin/image', asyncHandler(async (request, response) => {
     const urn = String(request.query.urn || '')
-    if (!/^urn:li:(image|video):/.test(urn)) throw createHttpError(400, 'Невірний urn картинки.')
+    if (!/^urn:li:(image|video|document):/.test(urn)) throw createHttpError(400, 'Невірний urn картинки.')
 
     const image = await store.getImage(urn)
     if (!image) throw createHttpError(404, 'Картинки ще немає.')
