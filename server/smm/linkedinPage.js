@@ -342,21 +342,34 @@ export function createLinkedInPageClient({ createHttpError, fetchImpl = fetch })
       } else if (mediaUrn.startsWith('urn:li:document:')) {
         downloadUrl = (await request(config, `documents/${encodeUrn(mediaUrn)}`)).downloadUrl || ''
       }
-      if (!downloadUrl) return null
+      if (!downloadUrl) {
+        console.warn(`[smm-linkedin] media ${mediaUrn}: no download URL`)
+        return null
+      }
 
       const response = await fetchImpl(downloadUrl, { signal: AbortSignal.timeout(config.timeoutMs) })
-      if (!response.ok) return null
+      if (!response.ok) {
+        console.warn(`[smm-linkedin] media ${mediaUrn}: download ${response.status}`)
+        return null
+      }
       const isDocument = mediaUrn.startsWith('urn:li:document:')
       const contentType = isDocument
         ? 'application/pdf'
         : response.headers.get('content-type') || 'image/jpeg'
       if (!isDocument && !contentType.startsWith('image/')) return null
       const bytes = Buffer.from(await response.arrayBuffer())
-      if (!bytes.length || bytes.length > (isDocument ? MAX_DOCUMENT_BYTES : MAX_IMAGE_BYTES)) return null
-      if (isDocument && bytes.subarray(0, 5).toString() !== '%PDF-') return null
+      if (!bytes.length || bytes.length > (isDocument ? MAX_DOCUMENT_BYTES : MAX_IMAGE_BYTES)) {
+        console.warn(`[smm-linkedin] media ${mediaUrn}: size ${bytes.length} bytes is out of range`)
+        return null
+      }
+      if (isDocument && bytes.subarray(0, 5).toString() !== '%PDF-') {
+        console.warn(`[smm-linkedin] media ${mediaUrn}: not a PDF (${bytes.length} bytes)`)
+        return null
+      }
       return { contentType, bytes }
     } catch (error) {
       if (isFatalLinkedInError(error)) throw error
+      console.warn(`[smm-linkedin] media ${mediaUrn}: ${error.linkedinStatus || ''} ${error.linkedinMessage || error.message}`)
       return null
     }
   }

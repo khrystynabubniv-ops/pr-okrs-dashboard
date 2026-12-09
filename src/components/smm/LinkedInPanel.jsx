@@ -136,7 +136,7 @@ export function LinkedInPanel({ monthKey }) {
               {data.posts?.length ? (
                 <div className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr))]">
                   {data.posts.map((post) => (
-                    <LinkedInPostCard key={post.urn} post={post} />
+                    <LinkedInPostCard key={`${post.urn}-${data.syncedAt}`} post={post} />
                   ))}
                 </div>
               ) : (
