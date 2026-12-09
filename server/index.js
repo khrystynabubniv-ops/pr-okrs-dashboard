@@ -122,8 +122,15 @@ const SMM_EMPLOYEE_COUNT = parsePositiveNumber(process.env.SMM_EMPLOYEE_COUNT) |
 const SMM_REEL_VIEW_TARGET = parsePositiveNumber(process.env.SMM_REEL_VIEW_TARGET) || 16000
 const SMM_POST_REEL_VIEW_TARGET =
   parsePositiveNumber(process.env.SMM_POST_REEL_VIEW_TARGET) || SMM_REEL_VIEW_TARGET
+// Скільки постів максимум тягнемо з media insights за один запит сторінки: усі пости
+// вибраного й попереднього місяця + рілз за 6 місяців (для помісячного тренду переглядів).
 const SMM_MEDIA_INSIGHTS_LIMIT =
-  parsePositiveNumber(process.env.SMM_MEDIA_INSIGHTS_LIMIT) || 12
+  parsePositiveNumber(process.env.SMM_MEDIA_INSIGHTS_LIMIT) || 80
+const SMM_TREND_MONTHS = 6
+// Статистика старих постів майже не змінюється — кешуємо її довше, щоб не впертись у rate limit Meta.
+const SMM_MEDIA_INSIGHTS_FRESH_TTL_MS = 30 * 60 * 1000
+const SMM_MEDIA_INSIGHTS_SETTLED_TTL_MS = 12 * 60 * 60 * 1000
+const SMM_MEDIA_INSIGHTS_SETTLED_AGE_DAYS = 14
 const META_GRAPH_DEFAULT_VERSION = 'v25.0'
 const META_MEDIA_INSIGHT_BATCHES = [
   ['views', 'reach', 'likes', 'comments', 'shares', 'saved', 'total_interactions'],
@@ -149,6 +156,7 @@ const looqmeCoverageCache = new Map()
 const mailchimpReportsCache = new Map()
 const smmDataCache = new Map()
 const smmInsightsCache = new Map()
+const smmMediaInsightsCache = new Map()
 let googleTokenCache = null
 
 app.use(cors())
@@ -4121,9 +4129,7 @@ async function fetchInstagramSmmData(monthInput) {
   if (cached) return cached
 
   const monthRange = smmMonthRange(monthKey)
-  const historyRange = smmHistoryRange(monthKey)
-  const trendRange = smmTrendRange(monthKey)
-  const fetchRange = mergeSmmRanges(historyRange, trendRange)
+  const fetchRange = smmHistoryRange(monthKey)
 
   const [profile, rawMedia, accountInsightsResult] = await Promise.all([
     fetchInstagramProfile(config),
@@ -4137,14 +4143,14 @@ async function fetchInstagramSmmData(monthInput) {
   const accountInsights = accountInsightsResult.insights || accountInsightsResult
   const followActions = accountInsightsResult.followActions || {}
   const accountInsightsError = accountInsightsResult.error || ''
-  const insightMedia = prioritizeSmmMediaForInsights(rawMedia, monthRange).slice(
+  const insightMedia = selectSmmMediaForInsights(rawMedia, monthKey).slice(
     0,
     SMM_MEDIA_INSIGHTS_LIMIT,
   )
   const mediaInsightEntries = await mapWithConcurrency(
     insightMedia,
     boundedInteger(process.env.META_MEDIA_INSIGHTS_CONCURRENCY, 4, 1, 8),
-    async (media) => [media.id, await fetchInstagramMediaInsights(config, media)],
+    async (media) => [media.id, await fetchInstagramMediaInsightsCached(config, media)],
   )
   const mediaInsightsById = new Map(mediaInsightEntries.filter(([id]) => id))
   const media = rawMedia
@@ -4799,7 +4805,10 @@ function buildLiveSmmPayload({
 function calculateSmmStats(media, accountInsights, range, profile, followMetric) {
   const realMedia = media.filter((item) => item.variantTag !== 'Пробний')
   const realReels = realMedia.filter((item) => item.type === 'reel')
-  const avgReelViews = Math.round(averageNumbers(realReels.map((item) => item.views)) || 0)
+  // Рілз без статистики Meta (views = 0) не рахуємо в середньому, інакше воно занижене.
+  const avgReelViews = Math.round(
+    averageNumbers(realReels.map((item) => item.views).filter((views) => views > 0)) || 0,
+  )
   const shares = sumNumbers(realMedia.map((item) => item.engagement?.shares))
   const hasFollowActions = Number.isFinite(followMetric?.netFollowers)
   const hasFollowerHistory = hasInsightValues(accountInsights, ['follower_count'], range)
@@ -4905,6 +4914,42 @@ function smmMediaFollowsUnavailableReason(type) {
   return 'Meta Media Insights не повернула follows для цього поста.'
 }
 
+// Пости вибраного й попереднього місяця (KPI і дельти) + усі рілз за 6 місяців (тренд переглядів).
+function selectSmmMediaForInsights(rawMedia, monthKey) {
+  const monthRange = smmMonthRange(monthKey)
+  const previousRange = smmMonthRange(shiftSmmMonth(monthKey, -1))
+  const historyRange = smmHistoryRange(monthKey)
+  const needed = rawMedia.filter((item) => {
+    if (smmDateInRange(item.timestamp, monthRange)) return true
+    if (smmDateInRange(item.timestamp, previousRange)) return true
+    return normalizeInstagramMediaType(item) === 'reel' && smmDateInRange(item.timestamp, historyRange)
+  })
+
+  return prioritizeSmmMediaForInsights(needed, monthRange)
+}
+
+async function fetchInstagramMediaInsightsCached(config, media) {
+  const cached = smmMediaInsightsCache.get(media.id)
+  const publishedAt = Date.parse(isoDateBoundary(media.timestamp))
+  const ageDays = Number.isFinite(publishedAt) ? (Date.now() - publishedAt) / 86400000 : 0
+  const ttl =
+    ageDays >= SMM_MEDIA_INSIGHTS_SETTLED_AGE_DAYS
+      ? SMM_MEDIA_INSIGHTS_SETTLED_TTL_MS
+      : SMM_MEDIA_INSIGHTS_FRESH_TTL_MS
+
+  if (cached && Date.now() - cached.fetchedAt < ttl) return cached.insights
+
+  const insights = await fetchInstagramMediaInsights(config, media)
+  // Порожню відповідь (rate limit / помилка) не кешуємо, щоб наступний запит спробував знову.
+  if (insights && Object.keys(insights).length) {
+    smmMediaInsightsCache.set(media.id, { insights, fetchedAt: Date.now() })
+  } else if (cached) {
+    return cached.insights
+  }
+
+  return insights
+}
+
 function prioritizeSmmMediaForInsights(media, monthRange) {
   const withIndex = media.map((item, index) => ({ item, index }))
 
@@ -4949,31 +4994,32 @@ function normalizeWatchTimeSeconds(value) {
 }
 
 function buildLiveSmmTrends(media, accountInsights, followActions, monthKey) {
-  const buckets = smmWeekBuckets(monthKey)
-  const periodLabel = `${smmShortDateLabel(buckets[0]?.from)} – ${smmShortDateLabel(
-    buckets.at(-1)?.to,
-  )}`
-  const weekPoint = (bucket, index) => ({
-    week: `W${index + 1} · ${smmWeekRangeShortLabel(bucket)}`,
-    axisLabel: `W${index + 1}`,
+  const months = Array.from({ length: SMM_TREND_MONTHS }, (_, index) =>
+    shiftSmmMonth(monthKey, index - (SMM_TREND_MONTHS - 1)),
+  )
+  const monthPoint = (key) => ({
+    month: key,
+    week: smmMonthLabel(key),
+    axisLabel: smmShortMonthAxisLabel(key),
   })
 
   return [
     {
       key: 'followers',
       title: 'Followers',
-      metricLabel: 'Net за тиждень',
+      metricLabel: 'Net за місяць',
       unit: '',
-      periodLabel,
-      data: buckets.map((bucket, index) => {
-        const metric = smmFollowMetric(followActions, `week:${index}`)
+      periodMonths: SMM_TREND_MONTHS,
+      data: months.map((key) => {
+        const metric = smmFollowMetric(followActions, `month:${key}`)
+        const range = smmMonthRange(key)
 
         return {
-          ...weekPoint(bucket, index),
+          ...monthPoint(key),
           value: Number.isFinite(metric?.netFollowers)
             ? Math.round(metric.netFollowers)
-            : hasInsightValues(accountInsights, ['follower_count'], bucket)
-              ? Math.round(sumInsightValues(accountInsights, ['follower_count'], bucket))
+            : hasInsightValues(accountInsights, ['follower_count'], range)
+              ? Math.round(sumInsightValues(accountInsights, ['follower_count'], range))
               : null,
         }
       }),
@@ -4983,21 +5029,23 @@ function buildLiveSmmTrends(media, accountInsights, followActions, monthKey) {
       title: 'Avg Reels views',
       metricLabel: 'Avg Reels views',
       unit: '',
-      periodLabel,
+      periodMonths: SMM_TREND_MONTHS,
       target: SMM_REEL_VIEW_TARGET,
-      data: buckets.map((bucket, index) => {
+      data: months.map((key) => {
+        const range = smmMonthRange(key)
+        // Рілз без статистики Meta (views = 0) не тягнуть середнє вниз.
         const views = media
           .filter(
             (item) =>
               item.type === 'reel' &&
               item.variantTag !== 'Пробний' &&
-              smmDateInRange(item.publishedAt, bucket),
+              item.views > 0 &&
+              smmDateInRange(item.publishedAt, range),
           )
           .map((item) => item.views)
 
         return {
-          ...weekPoint(bucket, index),
-          // Тиждень без рілз — розрив на графіку, а не 0.
+          ...monthPoint(key),
           value: views.length ? Math.round(averageNumbers(views) || 0) : null,
         }
       }),
@@ -5184,20 +5232,9 @@ function smmMonthRange(monthKey) {
 }
 
 function smmHistoryRange(monthKey) {
-  const startKey = shiftSmmMonth(monthKey, -5)
+  const startKey = shiftSmmMonth(monthKey, -(SMM_TREND_MONTHS - 1))
   return {
     from: smmMonthRange(startKey).from,
-    to: smmMonthRange(monthKey).to,
-  }
-}
-
-function smmTrendRange(monthKey) {
-  const end = new Date(`${smmMonthRange(monthKey).to}Z`)
-  const start = new Date(end)
-  start.setUTCDate(start.getUTCDate() - 7 * 12 + 1)
-
-  return {
-    from: `${formatIsoDate(start)}T00:00:00`,
     to: smmMonthRange(monthKey).to,
   }
 }
@@ -5205,12 +5242,10 @@ function smmTrendRange(monthKey) {
 function buildSmmFollowMetricRanges(monthKey) {
   const ranges = new Map()
 
-  Array.from({ length: 6 }, (_, index) => shiftSmmMonth(monthKey, index - 5)).forEach((key) => {
+  Array.from({ length: SMM_TREND_MONTHS }, (_, index) =>
+    shiftSmmMonth(monthKey, index - (SMM_TREND_MONTHS - 1)),
+  ).forEach((key) => {
     ranges.set(`month:${key}`, smmMonthRange(key))
-  })
-
-  smmWeekBuckets(monthKey).forEach((range, index) => {
-    ranges.set(`week:${index}`, range)
   })
 
   return [...ranges.entries()].map(([key, range]) => ({ key, range }))
@@ -5219,31 +5254,6 @@ function buildSmmFollowMetricRanges(monthKey) {
 function smmFollowMetric(followActions, key) {
   const metric = followActions?.[key]
   return metric && typeof metric === 'object' ? metric : null
-}
-
-function mergeSmmRanges(left, right) {
-  return {
-    from: Date.parse(`${left.from}Z`) <= Date.parse(`${right.from}Z`) ? left.from : right.from,
-    to: Date.parse(`${left.to}Z`) >= Date.parse(`${right.to}Z`) ? left.to : right.to,
-  }
-}
-
-function smmWeekBuckets(monthKey) {
-  const range = smmTrendRange(monthKey)
-  const start = new Date(`${range.from}Z`)
-
-  return Array.from({ length: 12 }, (_, index) => {
-    const from = new Date(start)
-    from.setUTCDate(from.getUTCDate() + index * 7)
-    const to = new Date(from)
-    to.setUTCDate(to.getUTCDate() + 6)
-    to.setUTCHours(23, 59, 59, 0)
-
-    return {
-      from: `${formatIsoDate(from)}T00:00:00`,
-      to: `${formatIsoDate(to)}T23:59:59`,
-    }
-  })
 }
 
 function clipSmmRangeToNow(range) {
@@ -5323,29 +5333,12 @@ function smmInsightRangeChunks(range) {
   return chunks
 }
 
-// «15–21 гру» або «29 гру – 04 січ», якщо тиждень переходить через місяць.
-function smmWeekRangeShortLabel(range) {
-  const from = new Date(isoDateBoundary(range.from))
-  const to = new Date(isoDateBoundary(range.to))
-  if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime())) return ''
-
-  if (from.getUTCMonth() === to.getUTCMonth()) {
-    const month = to.toLocaleDateString('uk-UA', { month: 'short', timeZone: 'UTC' })
-    return `${from.getUTCDate()}–${to.getUTCDate()} ${month}`
-  }
-
-  return `${smmShortDateLabel(range.from)} – ${smmShortDateLabel(range.to)}`
-}
-
-function smmShortDateLabel(value) {
-  const date = new Date(isoDateBoundary(value))
-  if (Number.isNaN(date.getTime())) return ''
-
-  return date.toLocaleDateString('uk-UA', {
-    day: '2-digit',
-    month: 'short',
-    timeZone: 'UTC',
-  })
+// "2026-07" → "лип"
+function smmShortMonthAxisLabel(monthKey) {
+  const [year, month] = monthKey.split('-').map(Number)
+  return new Date(Date.UTC(year, month - 1, 15))
+    .toLocaleDateString('uk-UA', { month: 'short', timeZone: 'UTC' })
+    .replace('.', '')
 }
 
 function shiftSmmMonth(monthKey, offset) {

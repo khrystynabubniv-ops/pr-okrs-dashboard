@@ -202,7 +202,7 @@ export function ContentNotes({ monthKey }) {
           ))}
         </div>
       ) : (
-        <div className="mt-3 grid items-start gap-3 [grid-template-columns:repeat(auto-fit,minmax(260px,1fr))]">
+        <div className="mt-3 grid items-start gap-3 [grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr))]">
           {state.blocks.map((block, index) => {
             const hint = categoryHint(block.category, index)
             const isDefault = DEFAULT_CATEGORIES.includes(block.category)

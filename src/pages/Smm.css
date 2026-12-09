@@ -1,3 +1,9 @@
+/* Ширина контенту як у макеті (1240px контейнер − 2×20px). */
+.sm-page {
+  max-width: 1200px;
+  margin-inline: auto;
+}
+
 /* SMM page: panels in the visual language of the Promo page (grey header strip,
    light-grey body, white cards). Tokens only from src/styles/theme.css. */
 
@@ -79,7 +85,7 @@
 
 .sm-kpi-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
   gap: 16px;
 }
 
@@ -448,4 +454,8 @@ a.sm-post-card:hover {
 .sm-stat .sm-label {
   letter-spacing: 0.05em;
   overflow-wrap: anywhere;
+}
+
+.sm-stat.sm-stat-soft {
+  background: var(--bg);
 }

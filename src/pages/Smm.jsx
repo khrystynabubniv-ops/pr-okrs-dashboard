@@ -157,13 +157,14 @@ export function SmmPage({ selectedMonth, onMonthChange }) {
             <GoalKpi goal={kpis.goalProgress} />
           </div>
 
-          <div className="grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(300px,1fr))]">
+          <div className="grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr))]">
             {followersTrend ? (
               <TrendChart
                 trend={followersTrend}
                 headline={formatSigned(kpis.followers?.netFollowers)}
                 caption={followersCaption(kpis.followers?.netFollowers)}
                 tone={toneForNumber(kpis.followers?.netFollowers)}
+                note={`${followersTrend.data?.length || 6} months`}
               />
             ) : null}
             {reelViewsTrend ? (
@@ -172,7 +173,7 @@ export function SmmPage({ selectedMonth, onMonthChange }) {
                 headline={formatCompact(kpis.averageReelViews?.value)}
                 caption={reelViewsCaption(kpis.averageReelViews?.deltaPercent)}
                 tone={toneForNumber(kpis.averageReelViews?.deltaPercent)}
-                note={`12 weeks · line = ${formatCompact(reelViewsTrend.target)} goal`}
+                note={`${reelViewsTrend.data?.length || 6} months · line = ${formatCompact(reelViewsTrend.target)} goal`}
               />
             ) : null}
           </div>
@@ -188,7 +189,7 @@ export function SmmPage({ selectedMonth, onMonthChange }) {
             У {monthLocative(monthKey)} ми запостили {formatNumber(postsCount)}{' '}
             {pluralUk(postsCount, 'пост', 'пости', 'постів')}
           </p>
-          <div className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(180px,1fr))]">
+          <div className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr))]">
             <FormatTile
               label="Reels"
               count={contentByType.reel?.count}
@@ -264,7 +265,7 @@ export function SmmPage({ selectedMonth, onMonthChange }) {
           {postView === 'table' ? (
             <PostsTable posts={activePostTab.posts} onVariantChange={refresh} />
           ) : activePostTab.posts.length ? (
-            <div className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr))]">
+            <div className="grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))]">
               {activePostTab.posts.map((post) => (
                 <PostCard key={post.id} post={post} goalViews={goalViews} onVariantChange={refresh} />
               ))}
@@ -288,7 +289,7 @@ export function SmmPage({ selectedMonth, onMonthChange }) {
 
 function SmmShell({ selectedMonth, onMonthChange, source, children }) {
   return (
-    <div className="space-y-7">
+    <div className="sm-page space-y-7">
       <div className="ui-panel flex flex-col gap-3 px-4 py-3.5 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
           <MonthSelector value={selectedMonth} onChange={onMonthChange} />

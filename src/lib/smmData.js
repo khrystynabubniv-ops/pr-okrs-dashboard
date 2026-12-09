@@ -66,9 +66,9 @@ const monthStats = {
 
 const MOCK_TARGET = 16000
 
-const weeklyTrends = {
-  followers: [82, 96, 118, 102, 144, 133, 151, 172, 160, 186, 202, 214],
-  reelViews: [11800, 12600, 12100, 13900, null, 15200, 14800, 16100, 15800, 17600, 18400, 19200],
+const monthlyTrends = {
+  followers: [218, 370, 455, 402, 486, 528],
+  reelViews: [12100, 13800, 14900, 15600, 17100, 18200],
 }
 
 const posts = [
@@ -181,9 +181,9 @@ export function getSmmMonthData(month) {
       {
         key: 'followers',
         title: 'Followers',
-        metricLabel: 'Net за тиждень',
+        metricLabel: 'Net за місяць',
         unit: '',
-        data: weeklyTrends.followers.map((value, index) => mockWeekPoint(index, value)),
+        data: monthlyTrends.followers.map((value, index) => mockMonthPoint(monthKey, index, value)),
       },
       {
         key: 'reelViews',
@@ -191,7 +191,7 @@ export function getSmmMonthData(month) {
         metricLabel: 'Avg Reels views',
         unit: '',
         target: MOCK_TARGET,
-        data: weeklyTrends.reelViews.map((value, index) => mockWeekPoint(index, value)),
+        data: monthlyTrends.reelViews.map((value, index) => mockMonthPoint(monthKey, index, value)),
       },
     ],
     contentByType: {
@@ -258,15 +258,14 @@ export function formatDecimal(value) {
   return new Intl.NumberFormat('uk-UA', { maximumFractionDigits: 1 }).format(value)
 }
 
-function mockWeekPoint(index, value) {
-  const start = new Date(Date.UTC(2026, 4, 9 + index * 7))
-  const end = new Date(start)
-  end.setUTCDate(end.getUTCDate() + 6)
-  const month = end.toLocaleDateString('uk-UA', { month: 'short', timeZone: 'UTC' })
+function mockMonthPoint(monthKey, index, value) {
+  const [year, month] = monthKey.split('-').map(Number)
+  const date = new Date(Date.UTC(year, month - 1 - (5 - index), 15))
+  const label = date.toLocaleDateString('uk-UA', { month: 'long', year: 'numeric', timeZone: 'UTC' })
 
   return {
-    axisLabel: `W${index + 1}`,
-    week: `W${index + 1} · ${start.getUTCDate()}–${end.getUTCDate()} ${month}`,
+    axisLabel: date.toLocaleDateString('uk-UA', { month: 'short', timeZone: 'UTC' }).replace('.', ''),
+    week: label.charAt(0).toUpperCase() + label.slice(1).replace(/\s*р\.?$/, ''),
     value,
   }
 }

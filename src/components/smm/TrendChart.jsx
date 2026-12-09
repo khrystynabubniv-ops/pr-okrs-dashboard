@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Area, AreaChart, ReferenceLine, Tooltip, XAxis, YAxis } from 'recharts'
+import { CartesianGrid, Line, LineChart, ReferenceLine, Tooltip, XAxis, YAxis } from 'recharts'
 import { formatCompact } from '../../lib/smmFormat'
 import { formatNumber } from '../../lib/smmData'
 
@@ -7,14 +7,13 @@ const CHART_HEIGHT = 150
 
 // headline — головна цифра над графіком; caption — пояснення/зміна поруч з нею;
 // tone керує кольором caption (good / warn / muted).
-export function TrendChart({ trend, headline, caption, tone = 'muted', note = '12 weeks' }) {
-  const gradientId = `smm-${trend?.key || 'trend'}-gradient`
+export function TrendChart({ trend, headline, caption, tone = 'muted', note = '6 months' }) {
   const chartRef = useRef(null)
   const [chartWidth, setChartWidth] = useState(0)
   const target = Number(trend?.target) || null
   const values = (trend?.data || []).map((item) => item.value).filter((value) => value !== null)
   const hasData = values.length > 0
-  const domainMax = target ? Math.max(target, ...values) : 'auto'
+  const [domainMin, domainMax] = axisBounds(values, target)
 
   useEffect(() => {
     const node = chartRef.current
@@ -52,37 +51,32 @@ export function TrendChart({ trend, headline, caption, tone = 'muted', note = '1
       <div ref={chartRef} className="mt-3 h-[150px] min-w-0">
         {!hasData ? (
           <div className="grid h-full place-items-center rounded-md bg-bg text-sm text-muted">
-            Немає даних за ці тижні
+            Немає даних за ці місяці
           </div>
         ) : chartWidth > 0 ? (
-          <AreaChart
+          <LineChart
             width={chartWidth}
             height={CHART_HEIGHT}
             data={trend.data}
             margin={{ top: 8, right: 8, left: 0, bottom: 0 }}
           >
-            <defs>
-              <linearGradient id={gradientId} x1="0" x2="0" y1="0" y2="1">
-                <stop offset="0%" stopColor="var(--accent)" stopOpacity={0.18} />
-                <stop offset="100%" stopColor="var(--accent)" stopOpacity={0.02} />
-              </linearGradient>
-            </defs>
+            <CartesianGrid vertical={false} stroke="var(--hover-soft-d)" />
             <XAxis
               dataKey="axisLabel"
               axisLine={{ stroke: 'var(--line)' }}
               tickLine={false}
               interval="preserveStartEnd"
-              minTickGap={16}
+              minTickGap={8}
               tick={{ fill: 'var(--muted)', fontSize: 11, fontWeight: 600 }}
             />
             <YAxis
               width={40}
               axisLine={false}
               tickLine={false}
-              domain={target ? [0, Math.ceil(domainMax * 1.08)] : ['auto', 'auto']}
-              tickCount={3}
-              tickFormatter={(value) => formatCompact(value)}
-              tick={{ fill: 'var(--muted)', fontSize: 11, fontWeight: 600 }}
+              domain={[domainMin, domainMax]}
+              ticks={target && target < domainMax ? [domainMin, target, domainMax] : [domainMin, domainMax]}
+              interval={0}
+              tick={<AxisTick target={target} />}
             />
             <Tooltip
               cursor={{ stroke: 'var(--line)' }}
@@ -94,31 +88,41 @@ export function TrendChart({ trend, headline, caption, tone = 'muted', note = '1
                 stroke="var(--warn)"
                 strokeDasharray="5 5"
                 ifOverflow="extendDomain"
-                label={{
-                  value: `${formatCompact(target)} goal`,
-                  position: 'insideTopRight',
-                  fill: 'var(--warn)',
-                  fontSize: 11,
-                  fontWeight: 600,
-                }}
               />
             ) : null}
-            <Area
-              type="monotone"
+            <Line
+              type="linear"
               dataKey="value"
               stroke="var(--accent)"
               strokeWidth={2.5}
-              fill={`url(#${gradientId})`}
               connectNulls
               dot={false}
               activeDot={{ r: 4, strokeWidth: 0, fill: 'var(--accent-d)' }}
+              isAnimationActive={false}
             />
-          </AreaChart>
+          </LineChart>
         ) : (
           <div className="h-full animate-pulse rounded-md bg-line2" />
         )}
       </div>
     </article>
+  )
+}
+
+function AxisTick({ x, y, payload, target }) {
+  const isTarget = target && payload?.value === target
+  return (
+    <text
+      x={x}
+      y={y}
+      dy={4}
+      textAnchor="end"
+      fill={isTarget ? 'var(--warn)' : 'var(--muted)'}
+      fontSize={11}
+      fontWeight={600}
+    >
+      {formatCompact(payload?.value)}
+    </text>
   )
 }
 
@@ -135,4 +139,28 @@ function TrendTooltip({ active, payload, metricLabel }) {
       </p>
     </div>
   )
+}
+
+// Дві мітки на осі Y, як на макеті: нижня й верхня межа. Для графіка з ціллю верх = max(ціль, дані),
+// низ ≤ половини цілі, щоб лінія цілі завжди була видна.
+function axisBounds(values, target) {
+  if (!values.length) return [0, target || 1]
+  let min = Math.min(...values)
+  let max = Math.max(...values)
+  if (target) {
+    max = Math.max(max, target)
+    min = Math.min(min, target / 2)
+  }
+  if (min === max) {
+    min -= Math.abs(min) * 0.1 || 1
+    max += Math.abs(max) * 0.1 || 1
+  }
+  const step = niceStep(max - min)
+  return [Math.floor(min / step) * step, Math.ceil(max / step) * step]
+}
+
+function niceStep(range) {
+  const raw = range / 10
+  const power = 10 ** Math.floor(Math.log10(raw || 1))
+  return [1, 2, 5, 10].map((n) => n * power).find((n) => n >= raw) || power
 }
