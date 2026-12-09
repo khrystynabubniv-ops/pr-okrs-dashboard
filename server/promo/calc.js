@@ -781,20 +781,46 @@ function platformTotals(campaigns) {
   return result
 }
 
+// Key of a follower campaign for its manually entered followers.
+export function followsKey(campaign) {
+  return `${campaign.platform || 'meta'}:${campaign.id}`
+}
+
+// Meta does not report Instagram follows, so follower campaigns take the number the team entered.
+// follows: { followsKey: number }. Campaigns without an entered value keep what Meta reported.
+export function applyManualFollows(campaigns, follows = {}) {
+  return campaigns.map((campaign) => {
+    if (campaign.type !== 'subs') return campaign
+
+    const entered = follows[followsKey(campaign)]
+    if (entered === undefined || entered === null) return { ...campaign, followsKey: followsKey(campaign), followsManual: null }
+
+    return {
+      ...campaign,
+      followsKey: followsKey(campaign),
+      followsManual: entered,
+      follows: entered,
+      cpf: entered ? campaign.spend / entered : 0,
+    }
+  })
+}
+
 export function buildReport({
   snapshot,
   previousSnapshot,
   typeFilter = 'all',
   today = todayIso(),
   applies = {},
+  follows = {},
+  previousFollows = {},
   linkedinConfigured = false,
 }) {
   const type = normalizeTypeFilter(typeFilter)
   const monthKey = snapshot.month
   const range = monthRange(monthKey, today) || { since: monthFirstDay(monthKey), until: monthFirstDay(monthKey) }
-  const campaigns = buildCampaigns(snapshot, type)
+  const campaigns = applyManualFollows(buildCampaigns(snapshot, type), follows)
   const totals = totalsOf(campaigns)
-  const previousCampaigns = previousSnapshot ? buildCampaigns(previousSnapshot, type) : null
+  const previousCampaigns = previousSnapshot ? applyManualFollows(buildCampaigns(previousSnapshot, type), previousFollows) : null
   const previousTotals = previousCampaigns?.length ? totalsOf(previousCampaigns) : null
   const currency = snapshot.currency || 'USD'
   const vacancies = buildVacancies(campaigns, { applies, monthKey, today })

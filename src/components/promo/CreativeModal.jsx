@@ -24,7 +24,7 @@ function fullMetrics(creative, currency) {
 
   if (creative.follows) {
     metrics.push(
-      { label: 'Followers', value: `+${formatInt(creative.follows)}` },
+      { label: 'Followers', value: creative.follows ? `+${formatInt(creative.follows)}` : '—' },
       { label: 'Cost per follower', value: formatUnitMoney(creative.cpf, currency) },
     )
   }

@@ -1750,86 +1750,25 @@ button.pr-preview:focus-visible {
   }
 }
 
-/* ---------- TEMPORARY: follower field test ---------- */
+/* ---------- manual followers ---------- */
 
-.pr-debug-intro {
-  margin: 0 0 12px;
-}
-
-.pr-debug-summary {
-  margin-bottom: 12px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--surface-2);
-  padding: 10px 14px;
-  font-size: 13.5px;
-}
-
-.pr-debug-summary.is-found {
-  border-color: var(--good, #16a34a);
-}
-
-.pr-debug-summary ul {
-  margin: 6px 0 0;
-  padding-left: 18px;
-}
-
-.pr-debug-filter {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin-bottom: 12px;
-  font-size: 13px;
-}
-
-.pr-debug-probe {
-  margin-top: 16px;
-  border-top: 1px solid var(--line);
-  padding-top: 12px;
-}
-
-.pr-debug-probe h4 {
-  margin: 0 0 4px;
-  font-size: 14px;
-}
-
-.pr-debug-params {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin: 0 0 8px;
+.pr-follows-input {
+  display: grid;
+  gap: 4px;
+  max-width: 260px;
+  margin-top: 10px;
   font-size: 12px;
 }
 
-.pr-debug-row-name {
-  margin: 8px 0 4px;
-  font-size: 13px;
-  font-weight: 600;
+.pr-follows-input span {
+  color: var(--accent-d);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
 }
 
-.pr-debug-table {
-  display: block;
-  width: 100%;
-  overflow-x: auto;
-  border-collapse: collapse;
-  font-size: 12.5px;
-}
-
-.pr-debug-table th,
-.pr-debug-table td {
-  border-bottom: 1px solid var(--line);
-  padding: 4px 8px;
-  text-align: left;
-  vertical-align: top;
-  overflow-wrap: anywhere;
-}
-
-.pr-debug-table th {
+.pr-follows-input em {
   color: var(--muted);
-  font-weight: 600;
-}
-
-.pr-debug-table tr.is-follow td {
-  background: #e8f7ee;
-  font-weight: 600;
+  font-style: normal;
 }

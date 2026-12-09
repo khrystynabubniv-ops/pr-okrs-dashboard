@@ -432,19 +432,6 @@ export function createPromoSync({
     try {
       const { rows: rawRows, videoMetrics } = await fetchDailyInsights(config, range)
       const campaignReach = await fetchCampaignReach(config, range)
-      // Logged so the Meta names for follows can be spotted in the Railway logs.
-      const conversionTypes = [
-        ...new Set(rawRows.flatMap((row) => (row.conversions || []).map((item) => item.action_type))),
-      ]
-      const resultIndicators = [
-        ...new Set(rawRows.flatMap((row) => (Array.isArray(row.results) ? row.results : []).map((item) => item?.indicator))),
-      ]
-      console.log(
-        `Promo ${monthKey}: conversion types [${conversionTypes.join(', ')}], result indicators [${resultIndicators.join(', ')}]`,
-      )
-      const sample = rawRows.find((row) => Array.isArray(row.results) && row.results.length)
-      if (sample) console.log(`Promo ${monthKey}: results sample ${JSON.stringify(sample.results).slice(0, 600)}`)
-
       const rows = rawRows
         .map((row) => parseInsightRow(row, config.followActionTypes))
         .filter((row) => row.spend > 0 || row.impressions > 0)

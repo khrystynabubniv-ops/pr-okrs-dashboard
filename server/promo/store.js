@@ -224,6 +224,42 @@ export function createPromoStore({ createHttpError }) {
       return Object.fromEntries(result.rows.map((row) => [`${row.platform}:${row.ad_id}`, row.total]))
     },
 
+    // { campaignKey: follows } for one month (follower campaigns, entered by hand).
+    async listFollows(monthKey) {
+      ready()
+      const result = await query(
+        `select campaign_key, follows from promo_campaign_follows where month = $1::date`,
+        [`${monthKey}-01`],
+      )
+      return Object.fromEntries(result.rows.map((row) => [row.campaign_key, row.follows]))
+    },
+
+    // follows === null removes the value.
+    async setFollows({ monthKey, campaignKey, title, follows, userId }) {
+      ready()
+
+      if (follows === null) {
+        await query(`delete from promo_campaign_follows where month = $1::date and campaign_key = $2`, [
+          `${monthKey}-01`,
+          campaignKey,
+        ])
+        return null
+      }
+
+      const result = await query(
+        `insert into promo_campaign_follows (month, campaign_key, campaign_title, follows, updated_by)
+         values ($1::date, $2, $3, $4, $5)
+         on conflict (month, campaign_key)
+         do update set follows = excluded.follows,
+                       campaign_title = excluded.campaign_title,
+                       updated_by = excluded.updated_by,
+                       updated_at = now()
+         returning follows`,
+        [`${monthKey}-01`, campaignKey, title || '', follows, userId || null],
+      )
+      return result.rows[0].follows
+    },
+
     // { vacancyKey: applies } for one month.
     async listApplies(monthKey) {
       ready()
