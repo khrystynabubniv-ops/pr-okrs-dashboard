@@ -12,6 +12,7 @@ import {
 } from './calc.js'
 import { createPromoAnalysis } from './analysis.js'
 import { isBlock, sanitizeBlock } from './blocks.js'
+import { createFollowDebug } from './followDebug.js'
 import { getLinkedInConfig } from './linkedin.js'
 import { createPromoStore } from './store.js'
 import { createPromoSync } from './sync.js'
@@ -34,6 +35,7 @@ export function registerPromoRoutes(app, deps) {
   const store = createPromoStore({ createHttpError })
   const sync = createPromoSync({ ...deps, store })
   const analysis = createPromoAnalysis({ store, generateJsonViaAi, isAiConfigured, createHttpError })
+  const followDebug = createFollowDebug(deps)
 
   function ttlMs() {
     const hours = Number(process.env.PROMO_SNAPSHOT_TTL_HOURS)
@@ -223,6 +225,15 @@ export function registerPromoRoutes(app, deps) {
 
     const previousSnapshot = await loadPreviousSnapshot(month)
     response.json(await presentReport({ snapshot, previousSnapshot, type, staleReason }))
+  }))
+
+  // TEMPORARY: shows every field where Meta might report Instagram follows (see followDebug.js).
+  app.get('/api/promo/follow-debug', requireAuth, asyncHandler(async (request, response) => {
+    const month = readMonth(request)
+    const snapshot = await store.getSnapshot(month)
+    if (!snapshot) throw createHttpError(404, 'Немає даних Meta за цей місяць. Спершу оновіть дані.')
+
+    response.json(await followDebug.run(month, snapshot))
   }))
 
   app.put('/api/promo/vacancies/:vacancyKey/applies', requireAuth, asyncHandler(async (request, response) => {

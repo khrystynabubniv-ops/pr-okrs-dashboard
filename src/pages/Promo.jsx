@@ -5,6 +5,7 @@ import { PromoAnalysis, PromoRecs } from '../components/promo/PromoAnalysis'
 import { PromoDynamics, PromoKpis } from '../components/promo/PromoMetrics'
 import { PromoCampaigns } from '../components/promo/PromoCampaigns'
 import { PromoDid, PromoKey } from '../components/promo/PromoNarrative'
+import { PromoFollowDebug } from '../components/promo/PromoFollowDebug'
 import { PromoVacancies } from '../components/promo/PromoVacancies'
 import { apiRequest } from '../lib/api'
 import {
@@ -411,6 +412,7 @@ export function PromoPage({ selectedMonth }) {
               onSave={saveBlock}
               onReset={resetBlock}
             />
+            {type === 'all' || type === 'subs' ? <PromoFollowDebug key={monthKey} monthKey={monthKey} /> : null}
           </div>
         ) : null}
 
