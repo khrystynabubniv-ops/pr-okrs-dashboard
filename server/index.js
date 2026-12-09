@@ -45,6 +45,7 @@ import {
   upsertStoredKpiGoalFromExternal,
 } from './db/index.js'
 import { registerPromoRoutes } from './promo/routes.js'
+import { registerSmmLinkedInRoutes } from './smm/linkedinRoutes.js'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
@@ -7310,6 +7311,8 @@ app.delete('/api/coverage/competitors/:id', requireAuth, asyncHandler(async (req
   const deleted = await deleteCompetitorCoverage(request.params.id)
   response.json({ ok: deleted })
 }))
+
+registerSmmLinkedInRoutes(app, { asyncHandler, createHttpError, requireAuth })
 
 registerPromoRoutes(app, {
   asyncHandler,

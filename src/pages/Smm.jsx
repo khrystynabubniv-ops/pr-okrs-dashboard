@@ -4,6 +4,7 @@ import { useSearchParams } from 'react-router-dom'
 import { InstagramIcon } from '../components/icons/InstagramIcon'
 import { MonthSelector } from '../components/MonthSelector'
 import { ContentNotes } from '../components/smm/ContentNotes'
+import { LinkedInPanel } from '../components/smm/LinkedInPanel'
 import { PostCard } from '../components/smm/PostCard'
 import { PostsTable } from '../components/smm/PostsTable'
 import { SmmConclusions } from '../components/smm/SmmConclusions'
@@ -18,6 +19,7 @@ const anchors = [
   { href: '#content', label: 'Контент' },
   { href: '#posts', label: 'Пости' },
   { href: '#conclusions', label: 'Висновки' },
+  { href: '#linkedin', label: 'LinkedIn' },
 ]
 
 const TRIAL = 'Пробний'
@@ -315,6 +317,7 @@ function SmmShell({ selectedMonth, onMonthChange, source, children }) {
         </span>
       </div>
       {children}
+      <LinkedInPanel monthKey={monthToIsoMonth(selectedMonth)} />
     </div>
   )
 }
