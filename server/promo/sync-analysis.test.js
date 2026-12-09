@@ -210,3 +210,27 @@ test('pickSquareImage takes the most square image, 9:16 only as a last resort', 
   assert.equal(pickSquareImage(['story'], images), 'https://x/story.jpg')
   assert.equal(pickSquareImage(['missing'], images), '')
 })
+
+test('parseInsightRow counts Instagram follows reported as conversions', () => {
+  const row = parseInsightRow(
+    {
+      date_start: '2026-12-03',
+      ad_id: 5,
+      spend: '3.25',
+      impressions: '900',
+      inline_link_clicks: '70',
+      actions: [
+        { action_type: 'like', value: '2' },
+        { action_type: 'onsite_conversion.post_unlike', value: '1' },
+      ],
+      conversions: [
+        { action_type: 'instagram_profile_visit', value: '66' },
+        { action_type: 'instagram_profile_follow', value: '6' },
+        { action_type: 'instagram_profile_unfollow', value: '1' },
+      ],
+    },
+    ['follow', 'onsite_conversion.follow'],
+  )
+
+  assert.equal(row.follows, 6)
+})

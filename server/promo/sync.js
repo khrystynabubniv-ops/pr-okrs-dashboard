@@ -25,6 +25,8 @@ const INSIGHT_FIELDS = [
   'actions',
   'account_currency',
 ]
+// Instagram follows of a profile-visit campaign come as a conversion ("Читачі в Instagram"), not an action.
+const CONVERSION_INSIGHT_FIELDS = ['conversions']
 const VIDEO_INSIGHT_FIELDS = [
   'video_p25_watched_actions',
   'video_thruplay_watched_actions',
@@ -135,6 +137,22 @@ export function normalizeCreative(creative = {}) {
   }
 }
 
+// A follow: one of the configured types, or any action type that names a follow (but not an unfollow).
+export function isFollowAction(type, followActionTypes = []) {
+  const value = String(type || '')
+  if (followActionTypes.includes(value)) return true
+  return /follow/i.test(value) && !/unfollow/i.test(value)
+}
+
+function sumFollows(row, followActionTypes) {
+  const pick = (list) =>
+    Array.isArray(list) ? list.filter((item) => isFollowAction(item.action_type, followActionTypes)) : []
+  const fromActions = sumActions(pick(row.actions))
+  const fromConversions = sumActions(pick(row.conversions))
+  // The same follow can be reported in both lists: take the larger number, never the sum.
+  return Math.max(fromActions, fromConversions)
+}
+
 export function parseInsightRow(row, followActionTypes) {
   return {
     date: row.date_start,
@@ -143,7 +161,7 @@ export function parseInsightRow(row, followActionTypes) {
     impressions: toNumber(row.impressions),
     reach: toNumber(row.reach),
     clicks: toNumber(row.inline_link_clicks), // link clicks, not all clicks
-    follows: sumActions(row.actions, followActionTypes),
+    follows: sumFollows(row, followActionTypes),
     views3s: sumActions(row.actions, ['video_view']),
     thruplays: sumActions(row.video_thruplay_watched_actions),
     plays: sumActions(row.video_play_actions),
@@ -214,17 +232,23 @@ export function createPromoSync({
     const build = (fields) => metaUrl(config, `${config.accountId}/insights`, { ...params, fields: fields.join(',') })
     const message = 'Meta Ads не повернув insights.'
 
-    try {
-      const rows = await fetchPaged(config, build([...INSIGHT_FIELDS, ...VIDEO_INSIGHT_FIELDS]), message)
-      return { rows, videoMetrics: true }
-    } catch (error) {
-      // An unsupported video field must not take the whole report down: retry once without them.
-      if (error?.metaErrorCode === 100 && INVALID_FIELD_PATTERN.test(error.metaErrorMessage || '')) {
-        const rows = await fetchPaged(config, build(INSIGHT_FIELDS), message)
-        return { rows, videoMetrics: false }
+    // An unsupported optional field must not take the whole report down: drop optional fields one by one.
+    const attempts = [
+      { fields: [...INSIGHT_FIELDS, ...CONVERSION_INSIGHT_FIELDS, ...VIDEO_INSIGHT_FIELDS], videoMetrics: true },
+      { fields: [...INSIGHT_FIELDS, ...VIDEO_INSIGHT_FIELDS], videoMetrics: true },
+      { fields: INSIGHT_FIELDS, videoMetrics: false },
+    ]
+
+    for (let index = 0; index < attempts.length; index += 1) {
+      try {
+        const rows = await fetchPaged(config, build(attempts[index].fields), message)
+        return { rows, videoMetrics: attempts[index].videoMetrics }
+      } catch (error) {
+        const invalidField = error?.metaErrorCode === 100 && INVALID_FIELD_PATTERN.test(error.metaErrorMessage || '')
+        if (!invalidField || index === attempts.length - 1) throw error
       }
-      throw error
     }
+    return { rows: [], videoMetrics: false }
   }
 
   async function fetchCampaignReach(config, range) {
@@ -385,6 +409,12 @@ export function createPromoSync({
     try {
       const { rows: rawRows, videoMetrics } = await fetchDailyInsights(config, range)
       const campaignReach = await fetchCampaignReach(config, range)
+      // Logged so a new Meta name for follows can be spotted in the Railway logs.
+      const conversionTypes = [
+        ...new Set(rawRows.flatMap((row) => (row.conversions || []).map((item) => item.action_type))),
+      ]
+      if (conversionTypes.length) console.log(`Promo ${monthKey}: Meta conversion types: ${conversionTypes.join(', ')}`)
+
       const rows = rawRows
         .map((row) => parseInsightRow(row, config.followActionTypes))
         .filter((row) => row.spend > 0 || row.impressions > 0)
