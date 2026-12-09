@@ -3,6 +3,7 @@ import { AlertTriangle, ExternalLink, Info, Pencil, RefreshCw } from 'lucide-rea
 import { apiRequest } from '../../lib/api'
 import { formatNumber } from '../../lib/smmData'
 import { formatDateShort, formatDateTime } from '../../lib/smmFormat'
+import { PdfCover } from './PdfCover'
 
 const COMMENT_HINT =
   "Необов'язково. Тут можна лишити свою примітку до місяця, наприклад, чому просіли покази."
@@ -135,7 +136,7 @@ export function LinkedInPanel({ monthKey }) {
               {data.posts?.length ? (
                 <div className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr))]">
                   {data.posts.map((post) => (
-                    <LinkedInPostCard key={post.urn} post={post} />
+                    <LinkedInPostCard key={`${post.urn}-${data.syncedAt}`} post={post} />
                   ))}
                 </div>
               ) : (
@@ -211,7 +212,9 @@ function LinkedInPostCard({ post }) {
       aria-label={`Відкрити пост від ${formatDateShort(post.publishedAt)} на LinkedIn`}
     >
       <div className="sm-post-cover">
-        {post.imageUrl && !imageFailed ? (
+        {post.imageUrl && !imageFailed && post.imageKind === 'pdf' ? (
+          <PdfCover src={post.imageUrl} onError={() => setImageFailed(true)} />
+        ) : post.imageUrl && !imageFailed ? (
           <img src={post.imageUrl} alt="" loading="lazy" onError={() => setImageFailed(true)} />
         ) : (
           <span>Без картинки</span>

@@ -109,7 +109,7 @@ test('cleanCommentary and postMediaUrn', () => {
 })
 
 // Fake LinkedIn API: routes by path, statistics finders page by start/count like the real one.
-function fakeLinkedIn({ failPath = '' } = {}) {
+function fakeLinkedIn({ failPath = '', mediaUrn = 'urn:li:image:A' } = {}) {
   const calls = []
   const dailyGains = Array.from({ length: 25 }, () => ({
     followerGains: { organicFollowerGain: 2, paidFollowerGain: 1 },
@@ -133,6 +133,9 @@ function fakeLinkedIn({ failPath = '' } = {}) {
     const path = url.pathname.replace('/rest/', '')
     calls.push(path + url.search)
     if (failPath && path.startsWith(failPath)) return json({ message: 'boom' }, 500)
+    if (url.hostname === 'media.example' && url.pathname.endsWith('.pdf')) {
+      return { ...json({}), arrayBuffer: async () => new TextEncoder().encode('%PDF-1.7 fake').buffer }
+    }
     if (url.hostname === 'media.example') return json({})
     if (path.startsWith('networkSizes')) return json({ firstDegreeSize: 14348 })
     if (path === 'organizationalEntityFollowerStatistics') return json(page(dailyGains, url))
@@ -162,13 +165,14 @@ function fakeLinkedIn({ failPath = '' } = {}) {
             commentary: 'Пост',
             lifecycleState: 'PUBLISHED',
             distribution: { feedDistribution: 'MAIN_FEED' },
-            content: { media: { id: 'urn:li:image:A' } },
+            content: { media: { id: mediaUrn } },
           },
           { id: 'urn:li:share:2', publishedAt: day(6), lifecycleState: 'PUBLISHED', distribution: { feedDistribution: 'NONE' } },
         ],
       })
     }
     if (path.startsWith('images/')) return json({ downloadUrl: 'https://media.example/a.jpg' })
+    if (path.startsWith('documents/')) return json({ downloadUrl: 'https://media.example/doc.pdf' })
     return json({ message: `unexpected ${path}` }, 404)
   }
 
@@ -211,4 +215,14 @@ test('syncMonth fails as a whole on an expired token', async () => {
   const fetchImpl = async () => ({ ok: false, status: 401, text: async () => '{}' })
   const client = createLinkedInPageClient({ createHttpError, fetchImpl })
   await assert.rejects(() => client.syncMonth(config, '2026-11'), /токен/)
+})
+
+test('syncMonth keeps the PDF of a document (carousel) post', async () => {
+  const api = fakeLinkedIn({ mediaUrn: 'urn:li:document:D1' })
+  const client = createLinkedInPageClient({ createHttpError, fetchImpl: api.fetchImpl })
+  const month = await client.syncMonth(config, '2026-11')
+
+  assert.equal(month.posts[0].mediaUrn, 'urn:li:document:D1')
+  assert.equal(month.images['urn:li:document:D1']?.contentType, 'application/pdf')
+  assert.ok(api.calls.some((call) => call.startsWith('documents/urn%3Ali%3Adocument%3AD1')))
 })
