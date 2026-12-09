@@ -89,7 +89,11 @@ function kpiTiles(report) {
       label: 'New followers',
       value: kpis.follows ? `+${formatInt(kpis.follows)}` : '—',
       delta: kpis.follows ? formatDelta(deltas.follows, previous) : null,
-      hint: kpis.follows ? '' : 'Немає кампаній на підписку',
+      hint: kpis.follows
+        ? ''
+        : (report.byType || []).some((item) => item?.type === 'subs')
+          ? 'Meta не віддала підписників за період'
+          : 'Немає кампаній на підписку',
     })
   }
 

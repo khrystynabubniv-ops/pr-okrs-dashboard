@@ -234,3 +234,23 @@ test('parseInsightRow counts Instagram follows reported as conversions', () => {
 
   assert.equal(row.follows, 6)
 })
+
+test('parseInsightRow counts follows from the Ads Manager results field', () => {
+  const row = parseInsightRow(
+    {
+      date_start: '2026-12-03',
+      ad_id: 6,
+      spend: '3.99',
+      impressions: '900',
+      inline_link_clicks: '60',
+      actions: [{ action_type: 'link_click', value: '60' }],
+      results: [
+        { indicator: 'actions:instagram_profile_visit', values: [{ value: '63' }] },
+        { indicator: 'actions:onsite_conversion.ig_follow', values: [{ value: '6' }] },
+      ],
+    },
+    ['follow'],
+  )
+
+  assert.equal(row.follows, 6)
+})

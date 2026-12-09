@@ -25,7 +25,9 @@ const INSIGHT_FIELDS = [
   'actions',
   'account_currency',
 ]
-// Instagram follows of a profile-visit campaign come as a conversion ("Читачі в Instagram"), not an action.
+// Instagram follows of a profile-visit campaign ("Читачі в Instagram") are not in `actions`: Ads Manager
+// shows them under "Результати", which the API gives as `results` (and sometimes `conversions`).
+const RESULT_INSIGHT_FIELDS = ['results']
 const CONVERSION_INSIGHT_FIELDS = ['conversions']
 const VIDEO_INSIGHT_FIELDS = [
   'video_p25_watched_actions',
@@ -144,13 +146,30 @@ export function isFollowAction(type, followActionTypes = []) {
   return /follow/i.test(value) && !/unfollow/i.test(value)
 }
 
+// `results`: [{ indicator: 'actions:…follow…', values: [{ value: '6' }] }] (Ads Manager "Результати").
+function sumResultFollows(results, followActionTypes) {
+  if (!Array.isArray(results)) return 0
+
+  return results
+    .filter((item) => {
+      const indicator = String(item?.indicator || '').replace(/^[a-z_]+:/i, '')
+      return isFollowAction(indicator, followActionTypes)
+    })
+    .reduce((sum, item) => {
+      const values = Array.isArray(item.values) ? item.values : [item]
+      return sum + values.reduce((total, entry) => total + toNumber(entry?.value), 0)
+    }, 0)
+}
+
 function sumFollows(row, followActionTypes) {
   const pick = (list) =>
     Array.isArray(list) ? list.filter((item) => isFollowAction(item.action_type, followActionTypes)) : []
-  const fromActions = sumActions(pick(row.actions))
-  const fromConversions = sumActions(pick(row.conversions))
-  // The same follow can be reported in both lists: take the larger number, never the sum.
-  return Math.max(fromActions, fromConversions)
+  // The same follow can be reported in several lists: take the largest number, never the sum.
+  return Math.max(
+    sumActions(pick(row.actions)),
+    sumActions(pick(row.conversions)),
+    sumResultFollows(row.results, followActionTypes),
+  )
 }
 
 export function parseInsightRow(row, followActionTypes) {
@@ -234,18 +253,22 @@ export function createPromoSync({
 
     // An unsupported optional field must not take the whole report down: drop optional fields one by one.
     const attempts = [
-      { fields: [...INSIGHT_FIELDS, ...CONVERSION_INSIGHT_FIELDS, ...VIDEO_INSIGHT_FIELDS], videoMetrics: true },
-      { fields: [...INSIGHT_FIELDS, ...VIDEO_INSIGHT_FIELDS], videoMetrics: true },
-      { fields: INSIGHT_FIELDS, videoMetrics: false },
+      { name: 'results+conversions+video', fields: [...INSIGHT_FIELDS, ...RESULT_INSIGHT_FIELDS, ...CONVERSION_INSIGHT_FIELDS, ...VIDEO_INSIGHT_FIELDS], videoMetrics: true },
+      { name: 'results+video', fields: [...INSIGHT_FIELDS, ...RESULT_INSIGHT_FIELDS, ...VIDEO_INSIGHT_FIELDS], videoMetrics: true },
+      { name: 'conversions+video', fields: [...INSIGHT_FIELDS, ...CONVERSION_INSIGHT_FIELDS, ...VIDEO_INSIGHT_FIELDS], videoMetrics: true },
+      { name: 'video', fields: [...INSIGHT_FIELDS, ...VIDEO_INSIGHT_FIELDS], videoMetrics: true },
+      { name: 'base', fields: INSIGHT_FIELDS, videoMetrics: false },
     ]
 
     for (let index = 0; index < attempts.length; index += 1) {
       try {
         const rows = await fetchPaged(config, build(attempts[index].fields), message)
+        if (index > 0) console.log(`Promo insights: optional fields dropped, used "${attempts[index].name}"`)
         return { rows, videoMetrics: attempts[index].videoMetrics }
       } catch (error) {
         const invalidField = error?.metaErrorCode === 100 && INVALID_FIELD_PATTERN.test(error.metaErrorMessage || '')
         if (!invalidField || index === attempts.length - 1) throw error
+        console.log(`Promo insights: "${attempts[index].name}" rejected by Meta: ${error.metaErrorMessage}`)
       }
     }
     return { rows: [], videoMetrics: false }
@@ -409,11 +432,18 @@ export function createPromoSync({
     try {
       const { rows: rawRows, videoMetrics } = await fetchDailyInsights(config, range)
       const campaignReach = await fetchCampaignReach(config, range)
-      // Logged so a new Meta name for follows can be spotted in the Railway logs.
+      // Logged so the Meta names for follows can be spotted in the Railway logs.
       const conversionTypes = [
         ...new Set(rawRows.flatMap((row) => (row.conversions || []).map((item) => item.action_type))),
       ]
-      if (conversionTypes.length) console.log(`Promo ${monthKey}: Meta conversion types: ${conversionTypes.join(', ')}`)
+      const resultIndicators = [
+        ...new Set(rawRows.flatMap((row) => (Array.isArray(row.results) ? row.results : []).map((item) => item?.indicator))),
+      ]
+      console.log(
+        `Promo ${monthKey}: conversion types [${conversionTypes.join(', ')}], result indicators [${resultIndicators.join(', ')}]`,
+      )
+      const sample = rawRows.find((row) => Array.isArray(row.results) && row.results.length)
+      if (sample) console.log(`Promo ${monthKey}: results sample ${JSON.stringify(sample.results).slice(0, 600)}`)
 
       const rows = rawRows
         .map((row) => parseInsightRow(row, config.followActionTypes))
