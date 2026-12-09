@@ -84,7 +84,7 @@ export function PostCard({ post, goalViews, onVariantChange }) {
           <p className="mt-1 text-xs text-muted">{isReel ? 'views' : 'reach'}</p>
         </div>
 
-        <div className="sm-stat flex items-center justify-between gap-3 bg-bg">
+        <div className="sm-stat sm-stat-soft flex items-center justify-between gap-3">
           <div className="min-w-0">
             <p className="sm-label">Interactions</p>
             <p className="mt-0.5 text-xs text-muted">
