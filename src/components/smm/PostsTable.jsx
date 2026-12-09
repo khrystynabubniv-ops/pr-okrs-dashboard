@@ -1,40 +1,28 @@
 import { useState } from 'react'
 import { FlaskConical } from 'lucide-react'
-import { InfoTooltip } from '../InfoTooltip'
-import { formatDecimal, formatNumber, setSmmPostVariantOverride } from '../../lib/smmData'
-
-const typeLabels = {
-  reel: 'Reel',
-  carousel: 'Carousel',
-  static: 'Static',
-  story: 'Story',
-}
-
-const tagStyles = {
-  Найкращий: 'bg-soft text-accent2 ring-emerald-200',
-  Найгірший: 'bg-rose-50 text-rose-700 ring-rose-200',
-}
+import { formatNumber, setSmmPostVariantOverride } from '../../lib/smmData'
+import {
+  BENCHMARK_TAG_CLASSES,
+  POST_TAG_CLASSES,
+  POST_TYPE_LABELS,
+  formatPostDate,
+} from '../../lib/smmFormat'
 
 export function PostsTable({ posts = [], onVariantChange }) {
   return (
-    <section className="panel min-w-0">
+    <section className="sm-card min-w-0 overflow-hidden">
       <div className="ui-table-shell border-0">
         <table className="ui-table">
           <thead>
             <tr>
-              <th>Допис</th>
-              <th className="text-right">Перегляди</th>
-              <th className="text-right">Лайки</th>
-              <th className="text-right">Коменти</th>
-              <th className="text-right">Шери</th>
-              <th className="text-right">Збереж.</th>
-              <th className="text-right">Разом</th>
-              <th className="text-right">
-                <span className="inline-flex items-center justify-end gap-1">
-                  ER
-                  <InfoTooltip text="ER = взаємодії / охоплення × 100 для цього поста." />
-                </span>
-              </th>
+              <th>Пост</th>
+              <th className="text-right">Views / Reach</th>
+              <th className="text-right">Likes</th>
+              <th className="text-right">Comments</th>
+              <th className="text-right">Shares</th>
+              <th className="text-right">Saves</th>
+              <th className="text-right">Interactions</th>
+              <th className="text-right">New followers</th>
             </tr>
           </thead>
           <tbody>
@@ -59,6 +47,13 @@ export function PostsTable({ posts = [], onVariantChange }) {
 function PostsTableRow({ post, onVariantChange }) {
   const [savingVariant, setSavingVariant] = useState(false)
   const isTrial = post.variantTag === 'Пробний'
+  const isReel = post.type === 'reel'
+  const engagement = post.engagement || {}
+  const interactions =
+    Number(engagement.likes || 0) +
+    Number(engagement.shares || 0) +
+    Number(engagement.saves || 0) +
+    Number(engagement.comments || 0)
 
   async function handleToggleVariant() {
     if (savingVariant) return
@@ -85,21 +80,16 @@ function PostsTableRow({ post, onVariantChange }) {
           {post.caption || 'Без підпису'}
         </a>
         <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-          <span className="rounded-md bg-line2 px-1.5 py-0.5 text-[11px] font-semibold text-ink3">
-            {typeLabels[post.type] || post.type}
+          <span className="sm-tag sm-tag-mute">
+            {POST_TYPE_LABELS[post.type] || post.type} · {formatPostDate(post.publishedAt)}
           </span>
+          {isTrial ? <span className="sm-tag sm-tag-violet">Пробний</span> : null}
           {post.tag ? (
-            <span
-              className={`rounded-md px-1.5 py-0.5 text-[11px] font-semibold ring-1 ring-inset ${
-                tagStyles[post.tag] || 'bg-white text-ink ring-line'
-              }`}
-            >
-              {post.tag}
-            </span>
+            <span className={`sm-tag ${POST_TAG_CLASSES[post.tag] || 'sm-tag-mute'}`}>{post.tag}</span>
           ) : null}
-          {post.variantTag ? (
-            <span className="rounded-md bg-indigo-50 px-1.5 py-0.5 text-[11px] font-semibold text-indigo-700 ring-1 ring-inset ring-indigo-200">
-              {post.variantTag}
+          {post.benchmark ? (
+            <span className={`sm-tag ${BENCHMARK_TAG_CLASSES[post.benchmark.status] || 'sm-tag-warn'}`}>
+              {post.benchmark.label}
             </span>
           ) : null}
           <button
@@ -108,10 +98,11 @@ function PostsTableRow({ post, onVariantChange }) {
             disabled={savingVariant}
             title={isTrial ? 'Прибрати позначку «Пробний»' : 'Позначити як «Пробний»'}
             aria-label={isTrial ? 'Прибрати позначку «Пробний»' : 'Позначити як «Пробний»'}
+            aria-pressed={isTrial}
             className={`inline-grid h-5 w-5 shrink-0 place-items-center rounded-full ring-1 ring-inset transition disabled:opacity-60 ${
               isTrial
-                ? 'bg-indigo-600 text-white ring-indigo-600'
-                : 'text-ink3 ring-line hover:text-indigo-700'
+                ? 'bg-accent text-white ring-accent'
+                : 'text-ink3 ring-line hover:text-accent-d'
             }`}
           >
             <FlaskConical className="h-3 w-3" />
@@ -119,25 +110,18 @@ function PostsTableRow({ post, onVariantChange }) {
         </div>
       </td>
       <td className="mono whitespace-nowrap text-right font-semibold text-ink">
-        {formatNumber(post.views)}
+        {formatNumber((isReel ? post.views : post.reach || post.views) || 0)}
+        <span className="ml-1 text-[11px] font-medium text-ink3">{isReel ? 'views' : 'reach'}</span>
       </td>
-      <td className="mono whitespace-nowrap text-right text-ink2">
-        {formatNumber(post.engagement.likes || 0)}
-      </td>
-      <td className="mono whitespace-nowrap text-right text-ink2">
-        {formatNumber(post.engagement.comments || 0)}
-      </td>
-      <td className="mono whitespace-nowrap text-right text-ink2">
-        {formatNumber(post.engagement.shares || 0)}
-      </td>
-      <td className="mono whitespace-nowrap text-right text-ink2">
-        {formatNumber(post.engagement.saves || 0)}
-      </td>
-      <td className="mono whitespace-nowrap text-right font-semibold text-ink">
-        {formatNumber(post.engagement.total || 0)}
-      </td>
-      <td className="mono whitespace-nowrap text-right font-semibold text-ink">
-        {post.er === null || post.er === undefined ? '—' : `${formatDecimal(post.er)}%`}
+      <td className="mono whitespace-nowrap text-right text-ink2">{formatNumber(engagement.likes || 0)}</td>
+      <td className="mono whitespace-nowrap text-right text-ink2">{formatNumber(engagement.comments || 0)}</td>
+      <td className="mono whitespace-nowrap text-right text-ink2">{formatNumber(engagement.shares || 0)}</td>
+      <td className="mono whitespace-nowrap text-right text-ink2">{formatNumber(engagement.saves || 0)}</td>
+      <td className="mono whitespace-nowrap text-right font-semibold text-ink">{formatNumber(interactions)}</td>
+      <td className="mono whitespace-nowrap text-right font-semibold text-accent-d">
+        {post.newFollowers === null || post.newFollowers === undefined
+          ? '—'
+          : `+${formatNumber(post.newFollowers)}`}
       </td>
     </tr>
   )

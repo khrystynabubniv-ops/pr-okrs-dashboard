@@ -1,10 +1,8 @@
 import { MONTHS } from '../constants'
 import { apiRequest } from './api'
-import { getViewsBenchmark } from './smmBenchmark'
 
 const monthStats = {
   'Лютий 2026': {
-    posts: 18,
     followers: 12870,
     netFollowers: 218,
     newFollowers: 332,
@@ -13,13 +11,8 @@ const monthStats = {
     reelViewsDelta: 5,
     shares: 820,
     sharesDelta: 7,
-    er: 4.2,
-    goalCurrent: 12100,
-    goalTarget: 20000,
-    statusTone: 'yellow',
   },
   'Березень 2026': {
-    posts: 21,
     followers: 13240,
     netFollowers: 370,
     newFollowers: 503,
@@ -28,13 +21,8 @@ const monthStats = {
     reelViewsDelta: 14,
     shares: 1010,
     sharesDelta: 23,
-    er: 4.5,
-    goalCurrent: 13800,
-    goalTarget: 20000,
-    statusTone: 'yellow',
   },
   'Квітень 2026': {
-    posts: 20,
     followers: 13695,
     netFollowers: 455,
     newFollowers: 620,
@@ -43,13 +31,8 @@ const monthStats = {
     reelViewsDelta: 8,
     shares: 1240,
     sharesDelta: 23,
-    er: 4.8,
-    goalCurrent: 14900,
-    goalTarget: 20000,
-    statusTone: 'green',
   },
   'Травень 2026': {
-    posts: 24,
     followers: 14380,
     netFollowers: 685,
     newFollowers: 842,
@@ -58,13 +41,8 @@ const monthStats = {
     reelViewsDelta: 13,
     shares: 1480,
     sharesDelta: 19,
-    er: 5.1,
-    goalCurrent: 16800,
-    goalTarget: 20000,
-    statusTone: 'green',
   },
   'Червень 2026': {
-    posts: 23,
     followers: 14892,
     netFollowers: 512,
     newFollowers: 711,
@@ -73,13 +51,8 @@ const monthStats = {
     reelViewsDelta: -9,
     shares: 1390,
     sharesDelta: -6,
-    er: 4.3,
-    goalCurrent: 15300,
-    goalTarget: 20000,
-    statusTone: 'yellow',
   },
   'Липень 2026': {
-    posts: 26,
     followers: 15420,
     netFollowers: 528,
     newFollowers: 704,
@@ -88,234 +61,160 @@ const monthStats = {
     reelViewsDelta: 19,
     shares: 1710,
     sharesDelta: 23,
-    er: 5.4,
-    goalCurrent: 18200,
-    goalTarget: 20000,
-    statusTone: 'green',
   },
 }
+
+const MOCK_TARGET = 16000
 
 const weeklyTrends = {
   followers: [82, 96, 118, 102, 144, 133, 151, 172, 160, 186, 202, 214],
-  reelViews: [11800, 12600, 12100, 13900, 14600, 15200, 14800, 16100, 15800, 17600, 18400, 19200],
-  er: [4.1, 4.3, 4.0, 4.6, 4.8, 4.5, 4.9, 5.1, 4.7, 5.2, 5.4, 5.6],
+  reelViews: [11800, 12600, 12100, 13900, null, 15200, 14800, 16100, 15800, 17600, 18400, 19200],
 }
-
-const contentTypeBreakdown = [
-  {
-    format: 'Reels',
-    posts: 14,
-    avgViews: 18200,
-    er: 4.9,
-    note: 'Найбільший внесок у reach',
-  },
-  {
-    format: 'Carousel',
-    posts: 7,
-    avgViews: 9200,
-    er: 5.8,
-    note: 'Найсильніший ER',
-  },
-  {
-    format: 'Static',
-    posts: 3,
-    avgViews: 6100,
-    er: 3.6,
-    note: 'Працює для announcements',
-  },
-  {
-    format: 'Stories',
-    posts: 22,
-    avgViews: 4200,
-    er: 2.8,
-    note: 'Підтримка частоти контакту',
-  },
-]
 
 const posts = [
   {
     id: 'post_001',
     type: 'reel',
     publishedAt: '2026-07-10',
-    thumbnailUrl: null,
+    caption: 'Демо: рілз про команду',
     views: 21400,
-    engagement: { likes: 840, shares: 148, saves: 302, total: 1290 },
+    reach: 16800,
+    engagement: { likes: 840, comments: 22, shares: 148, saves: 302 },
     newFollowers: 57,
-    er: 5.9,
-    err: 7.6,
-    nonFollowerReach: 16800,
     avgWatchTimeSeconds: 16.2,
-    tag: 'Найкращий',
   },
   {
     id: 'post_002',
     type: 'carousel',
     publishedAt: '2026-07-08',
-    thumbnailUrl: null,
+    caption: 'Демо: каруселька з івенту',
     views: 9800,
-    engagement: { likes: 610, shares: 94, saves: 266, total: 970 },
+    reach: 6400,
+    engagement: { likes: 610, comments: 12, shares: 94, saves: 266 },
     newFollowers: 29,
-    er: 6.1,
-    err: 8.2,
-    nonFollowerReach: 6400,
-    tag: null,
   },
   {
     id: 'post_003',
     type: 'reel',
     publishedAt: '2026-07-05',
-    thumbnailUrl: null,
+    caption: 'Демо: рілз-рубрика',
     views: 12300,
-    engagement: { likes: 540, shares: 88, saves: 210, total: 838 },
+    reach: 9800,
+    engagement: { likes: 540, comments: 9, shares: 88, saves: 210 },
     newFollowers: 34,
-    er: 4.1,
-    err: 6.8,
-    nonFollowerReach: 9800,
     avgWatchTimeSeconds: 14.2,
-    tag: null,
   },
   {
     id: 'post_004',
     type: 'static',
     publishedAt: '2026-07-02',
-    thumbnailUrl: null,
+    caption: 'Демо: анонс',
     views: 4200,
-    engagement: { likes: 188, shares: 18, saves: 36, total: 242 },
-    newFollowers: 6,
-    er: 2.8,
-    err: 4.4,
-    nonFollowerReach: 2100,
-    tag: 'Найгірший',
+    reach: 2100,
+    engagement: { likes: 188, comments: 0, shares: 18, saves: 36 },
+    newFollowers: null,
+    newFollowersUnavailableReason: 'Meta Media Insights не повернула follows для цього поста.',
   },
   {
     id: 'post_005',
     type: 'reel',
-    publishedAt: '2026-06-28',
-    thumbnailUrl: null,
-    views: 17600,
-    engagement: { likes: 720, shares: 126, saves: 244, total: 1090 },
-    newFollowers: 41,
-    er: 5.2,
-    err: 7.1,
-    nonFollowerReach: 13900,
-    avgWatchTimeSeconds: 15.5,
-    tag: null,
+    publishedAt: '2026-07-12',
+    caption: 'Демо: пробний рілз',
+    views: 8600,
+    reach: 7900,
+    engagement: { likes: 120, comments: 3, shares: 11, saves: 14 },
+    newFollowers: 4,
+    avgWatchTimeSeconds: 6.4,
+    variantTag: 'Пробний',
   },
   {
     id: 'post_006',
-    type: 'carousel',
-    publishedAt: '2026-06-24',
-    thumbnailUrl: null,
-    views: 8600,
-    engagement: { likes: 490, shares: 71, saves: 198, total: 759 },
-    newFollowers: 22,
-    er: 5.6,
-    err: 7.8,
-    nonFollowerReach: 5200,
-    tag: null,
+    type: 'reel',
+    publishedAt: '2026-07-15',
+    caption: 'Демо: рілз нижче цілі',
+    views: 9100,
+    reach: 7400,
+    engagement: { likes: 312, comments: 5, shares: 41, saves: 58 },
+    newFollowers: 12,
+    avgWatchTimeSeconds: 7.1,
   },
 ]
 
+// Демо-дані для ?previewState=mock — та сама форма, що й у /api/smm/data.
 export function getSmmMonthData(month) {
   const stats = monthStats[month] || monthStats['Липень 2026']
-  const goalProgress = Math.round((stats.goalCurrent / stats.goalTarget) * 100)
-  const status = statusForStats(stats)
+  const monthKey = monthToIsoMonth(month) || '2026-07'
+  const goalProgress = Math.min(100, Math.round((stats.avgReelViews / MOCK_TARGET) * 100))
+  const realPosts = posts.filter((post) => post.variantTag !== 'Пробний')
+  const byType = (type) => realPosts.filter((post) => post.type === type)
+  const average = (items, field) =>
+    items.length ? Math.round(items.reduce((sum, item) => sum + item[field], 0) / items.length) : null
+  const ranked = [...realPosts].sort((left, right) => right.views - left.views)
 
   return {
     month,
-    source: 'Meta Business Suite',
-    status,
-    signals: [
-      {
-        label: 'Приріст підписників',
-        value: formatSigned(stats.netFollowers),
-        detail: 'за вибраний місяць',
-        tone: stats.netFollowers >= 450 ? 'green' : 'yellow',
-      },
-      {
-        label: 'ER',
-        value: `${formatDecimal(stats.er)}%`,
-        detail: 'середній ER за місяць',
-        tone: stats.er >= 5 ? 'green' : stats.er >= 4 ? 'yellow' : 'red',
-      },
-      {
-        label: 'Перегляди vs ціль',
-        value: `${formatNumber(stats.goalCurrent)} / ${formatNumber(stats.goalTarget)} (${goalProgress}%)`,
-        detail: 'середні перегляди рілз / ціль',
-        tone: goalProgress >= 85 ? 'green' : goalProgress >= 65 ? 'yellow' : 'red',
-      },
-    ],
+    monthKey,
+    source: 'Meta Business Suite (demo)',
+    targets: { reelViews: MOCK_TARGET, postReelViews: MOCK_TARGET },
     kpis: {
       followers: {
-        label: 'Підписники',
         value: stats.followers,
-        delta: stats.netFollowers,
-        detail: `${stats.newFollowers} нових · ${stats.unfollows} відписок`,
+        netFollowers: stats.netFollowers,
+        newFollowers: stats.newFollowers,
+        unfollows: stats.unfollows,
+        unavailableReason: '',
       },
-      averageReelViews: {
-        label: 'Середні перегляди рілз',
-        value: stats.avgReelViews,
-        deltaPercent: stats.reelViewsDelta,
-        detail: 'до минулого місяця',
+      averageReelViews: { value: stats.avgReelViews, deltaPercent: stats.reelViewsDelta },
+      postsPerMonth: {
+        value: realPosts.length,
+        trial: posts.length - realPosts.length,
+        byType: {
+          reel: byType('reel').length,
+          carousel: byType('carousel').length,
+          static: byType('static').length,
+        },
       },
-      shares: {
-        label: 'Шери за місяць',
-        value: stats.shares,
-        deltaPercent: stats.sharesDelta,
-        detail: 'до минулого місяця',
-      },
-      goalProgress: {
-        label: 'Прогрес до цілі місяця',
-        value: goalProgress,
-        current: stats.goalCurrent,
-        target: stats.goalTarget,
-        detail: `${formatNumber(stats.goalCurrent)} / ${formatNumber(stats.goalTarget)} сер. переглядів рілз`,
-      },
+      shares: { value: stats.shares, deltaPercent: -3 },
+      goalProgress: { value: goalProgress, current: stats.avgReelViews, target: MOCK_TARGET },
     },
     trends: [
       {
         key: 'followers',
-        title: 'Підписники',
-        metricLabel: 'Приріст за тиждень',
+        title: 'Followers',
+        metricLabel: 'Net за тиждень',
         unit: '',
-        periodLabel: 'Останні 12 тижнів',
-        data: weeklyTrends.followers.map((value, index) => ({
-          week: mockWeekRangeLabel(index),
-          axisLabel: mockWeekAxisLabel(index),
-          value,
-        })),
+        data: weeklyTrends.followers.map((value, index) => mockWeekPoint(index, value)),
       },
       {
         key: 'reelViews',
-        title: 'Перегляди рілз',
-        metricLabel: 'Середні перегляди',
+        title: 'Avg Reels views',
+        metricLabel: 'Avg Reels views',
         unit: '',
-        periodLabel: 'Останні 12 тижнів',
-        data: weeklyTrends.reelViews.map((value, index) => ({
-          week: mockWeekRangeLabel(index),
-          axisLabel: mockWeekAxisLabel(index),
-          value,
-        })),
-      },
-      {
-        key: 'er',
-        title: 'Середній ER',
-        metricLabel: 'Взаємодії / підписники на початок місяця',
-        unit: '%',
-        periodLabel: 'Останні 12 тижнів',
-        data: weeklyTrends.er.map((value, index) => ({
-          week: mockWeekRangeLabel(index),
-          axisLabel: mockWeekAxisLabel(index),
-          value,
-        })),
+        target: MOCK_TARGET,
+        data: weeklyTrends.reelViews.map((value, index) => mockWeekPoint(index, value)),
       },
     ],
-    monthlyBreakdown: buildMonthlyBreakdown(month),
-    contentTypeBreakdown,
+    contentByType: {
+      reel: { count: byType('reel').length, avgViews: average(byType('reel'), 'views') },
+      carousel: { count: byType('carousel').length, avgReach: average(byType('carousel'), 'reach') },
+      static: { count: byType('static').length, avgReach: average(byType('static'), 'reach') },
+      trialReels: { count: posts.length - realPosts.length },
+    },
     posts: posts.map((post) => ({
+      thumbnailUrl: null,
+      permalink: '',
+      variantTag: null,
       ...post,
-      benchmark: post.type === 'reel' ? getViewsBenchmark(post.views) : null,
+      engagement: {
+        ...post.engagement,
+        total:
+          post.engagement.likes + post.engagement.comments + post.engagement.shares + post.engagement.saves,
+      },
+      tag:
+        post.id === ranked[0]?.id ? 'Найкращий' : post.id === ranked.at(-1)?.id ? 'Найгірший' : null,
+      benchmark: post.type === 'reel' ? mockBenchmark(post.views) : null,
     })),
+    meta: { isEmptyMonth: false, profileUrl: '' },
   }
 }
 
@@ -328,17 +227,12 @@ export function buildSmmInsightsPayload(data) {
 
   return {
     month: data.month,
+    targets: data.targets,
     kpis: data.kpis,
-    signals: data.signals,
     trends: data.trends,
-    monthlyBreakdown: data.monthlyBreakdown,
-    contentTypeBreakdown: data.contentTypeBreakdown,
-    topPosts: analysisPosts
-      .filter((post) => post.tag === 'Найкращий')
-      .map(compactPostForAi),
-    weakestPosts: analysisPosts
-      .filter((post) => post.tag === 'Найгірший')
-      .map(compactPostForAi),
+    contentByType: data.contentByType,
+    topPosts: analysisPosts.filter((post) => post.tag === 'Найкращий').map(compactPostForAi),
+    weakestPosts: analysisPosts.filter((post) => post.tag === 'Найгірший').map(compactPostForAi),
     latestPosts: analysisPosts.slice(0, 6).map(compactPostForAi),
   }
 }
@@ -364,72 +258,25 @@ export function formatDecimal(value) {
   return new Intl.NumberFormat('uk-UA', { maximumFractionDigits: 1 }).format(value)
 }
 
-function buildMonthlyBreakdown(selectedMonth) {
-  const selectedIndex = MONTHS.indexOf(selectedMonth)
-  const endIndex = selectedIndex >= 0 ? selectedIndex : MONTHS.indexOf('Липень 2026')
-
-  return MONTHS.slice(Math.max(0, endIndex - 5), endIndex + 1)
-    .map((month) => {
-      const stats = monthStats[month]
-      if (!stats) return null
-
-      return {
-        month: month.split(' ')[0],
-        posts: stats.posts,
-        netFollowers: stats.netFollowers,
-        newFollowers: stats.newFollowers,
-        unfollows: stats.unfollows,
-        er: stats.er,
-      }
-    })
-    .filter(Boolean)
-}
-
-function statusForStats(stats) {
-  if (stats.statusTone === 'green') {
-    return {
-      tone: 'green',
-      title: 'Є що подивитись',
-      description:
-        'Рілз перевищують темп місяця, а ER тримається вище робочої норми.',
-    }
-  }
-
-  if (stats.statusTone === 'red') {
-    return {
-      tone: 'red',
-      title: 'Потрібна увага',
-      description:
-        'Ключові метрики просіли нижче темпу, варто переглянути форматний мікс.',
-    }
-  }
-
-  return {
-    tone: 'yellow',
-    title: 'Все ок',
-    description:
-      'Зростання стабільне, але перегляди рілз ще не дотягують до цілі місяця.',
-  }
-}
-
-function mockWeekRangeLabel(index) {
+function mockWeekPoint(index, value) {
   const start = new Date(Date.UTC(2026, 4, 9 + index * 7))
   const end = new Date(start)
   end.setUTCDate(end.getUTCDate() + 6)
+  const month = end.toLocaleDateString('uk-UA', { month: 'short', timeZone: 'UTC' })
 
-  return `${formatShortDate(start)} - ${formatShortDate(end)}`
+  return {
+    axisLabel: `W${index + 1}`,
+    week: `W${index + 1} · ${start.getUTCDate()}–${end.getUTCDate()} ${month}`,
+    value,
+  }
 }
 
-function mockWeekAxisLabel(index) {
-  return formatShortDate(new Date(Date.UTC(2026, 4, 9 + index * 7)))
-}
-
-function formatShortDate(date) {
-  return date.toLocaleDateString('uk-UA', {
-    day: '2-digit',
-    month: 'short',
-    timeZone: 'UTC',
-  })
+function mockBenchmark(views) {
+  if (views >= MOCK_TARGET) return { status: 'green', label: 'Goal met' }
+  if (views >= MOCK_TARGET * 0.67) {
+    return { status: 'yellow', label: `Below goal ${Math.round((1 - views / MOCK_TARGET) * 100)}%` }
+  }
+  return { status: 'red', label: 'Far below goal' }
 }
 
 function compactPostForAi(post) {
@@ -438,18 +285,14 @@ function compactPostForAi(post) {
     type: post.type,
     publishedAt: post.publishedAt,
     views: post.views,
+    reach: post.reach,
     benchmark: post.benchmark,
-    engagement: post.engagement,
+    likes: post.engagement?.likes,
+    comments: post.engagement?.comments,
+    shares: post.engagement?.shares,
+    saves: post.engagement?.saves,
     newFollowers: post.newFollowers,
-    er: post.er,
-    err: post.err,
-    nonFollowerReach: post.nonFollowerReach,
     avgWatchTimeSeconds: post.avgWatchTimeSeconds,
     tag: post.tag,
   }
-}
-
-function formatSigned(value) {
-  const prefix = value > 0 ? '+' : ''
-  return `${prefix}${formatNumber(value)}`
 }
