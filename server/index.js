@@ -4786,7 +4786,7 @@ function buildLiveSmmPayload({
         target: SMM_REEL_VIEW_TARGET,
       },
     },
-    trends: buildLiveSmmTrends(taggedMedia, accountInsights, followActions, monthKey),
+    trends: buildLiveSmmTrends(taggedMedia, accountInsights, followActions, monthKey, profile),
     contentByType,
     posts: tagLiveSmmPosts(selectedMedia, postOverrides).slice(0, 12),
     meta: {
@@ -4993,7 +4993,33 @@ function normalizeWatchTimeSeconds(value) {
   return roundSmmDecimal(seconds)
 }
 
-function buildLiveSmmTrends(media, accountInsights, followActions, monthKey) {
+// Підписники на кінець кожного місяця: від поточної кількості віднімаємо net усіх наступних
+// місяців (до сьогодні). Якщо Meta не віддала net хоча б за один місяць у ланцюжку — далі null.
+function smmFollowersAtMonthEnd(months, followActions, monthKey, profile) {
+  const followersNow = Math.round(numberValue(profile?.followers_count) || 0)
+  const result = new Map()
+  if (!followersNow) return result
+
+  const chain = [...months].reverse()
+  let laterNet = 0
+  let broken = false
+  for (const key of smmMonthsAfter(monthKey).reverse()) {
+    const net = smmFollowMetric(followActions, `month:${key}`)?.netFollowers
+    if (!Number.isFinite(net)) broken = true
+    else laterNet += net
+  }
+
+  for (const key of chain) {
+    result.set(key, broken ? null : followersNow - laterNet)
+    const net = smmFollowMetric(followActions, `month:${key}`)?.netFollowers
+    if (!Number.isFinite(net)) broken = true
+    else laterNet += net
+  }
+
+  return result
+}
+
+function buildLiveSmmTrends(media, accountInsights, followActions, monthKey, profile) {
   const months = Array.from({ length: SMM_TREND_MONTHS }, (_, index) =>
     shiftSmmMonth(monthKey, index - (SMM_TREND_MONTHS - 1)),
   )
@@ -5002,25 +5028,22 @@ function buildLiveSmmTrends(media, accountInsights, followActions, monthKey) {
     week: smmMonthLabel(key),
     axisLabel: smmShortMonthAxisLabel(key),
   })
+  const followersAtEnd = smmFollowersAtMonthEnd(months, followActions, monthKey, profile)
 
   return [
     {
       key: 'followers',
       title: 'Followers',
-      metricLabel: 'Net за місяць',
+      metricLabel: 'Followers на кінець місяця',
       unit: '',
       periodMonths: SMM_TREND_MONTHS,
       data: months.map((key) => {
         const metric = smmFollowMetric(followActions, `month:${key}`)
-        const range = smmMonthRange(key)
 
         return {
           ...monthPoint(key),
-          value: Number.isFinite(metric?.netFollowers)
-            ? Math.round(metric.netFollowers)
-            : hasInsightValues(accountInsights, ['follower_count'], range)
-              ? Math.round(sumInsightValues(accountInsights, ['follower_count'], range))
-              : null,
+          value: followersAtEnd.get(key) ?? null,
+          net: Number.isFinite(metric?.netFollowers) ? Math.round(metric.netFollowers) : null,
         }
       }),
     },
@@ -5248,7 +5271,24 @@ function buildSmmFollowMetricRanges(monthKey) {
     ranges.set(`month:${key}`, smmMonthRange(key))
   })
 
+  // Місяці після вибраного до поточного: потрібні, щоб відновити кількість підписників
+  // на кінець кожного місяця назад від сьогоднішньої (тренд Followers).
+  smmMonthsAfter(monthKey).forEach((key) => {
+    ranges.set(`month:${key}`, smmMonthRange(key))
+  })
+
   return [...ranges.entries()].map(([key, range]) => ({ key, range }))
+}
+
+function smmMonthsAfter(monthKey, limit = 12) {
+  const currentMonth = formatIsoDate(new Date()).slice(0, 7)
+  const months = []
+  let key = shiftSmmMonth(monthKey, 1)
+  while (key <= currentMonth && months.length < limit) {
+    months.push(key)
+    key = shiftSmmMonth(key, 1)
+  }
+  return months
 }
 
 function smmFollowMetric(followActions, key) {

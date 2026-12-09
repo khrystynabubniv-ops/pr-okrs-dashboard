@@ -137,6 +137,12 @@ function TrendTooltip({ active, payload, metricLabel }) {
         {metricLabel}:{' '}
         {point.value === null || point.value === undefined ? '—' : formatNumber(point.value)}
       </p>
+      {Number.isFinite(point.net) ? (
+        <p className="mt-0.5 text-ink2">
+          Net: {point.net > 0 ? '+' : ''}
+          {formatNumber(point.net)}
+        </p>
+      ) : null}
     </div>
   )
 }

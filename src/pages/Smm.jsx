@@ -265,7 +265,7 @@ export function SmmPage({ selectedMonth, onMonthChange }) {
           {postView === 'table' ? (
             <PostsTable posts={activePostTab.posts} onVariantChange={refresh} />
           ) : activePostTab.posts.length ? (
-            <div className="grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))]">
+            <div className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr))]">
               {activePostTab.posts.map((post) => (
                 <PostCard key={post.id} post={post} goalViews={goalViews} onVariantChange={refresh} />
               ))}
@@ -289,7 +289,7 @@ export function SmmPage({ selectedMonth, onMonthChange }) {
 
 function SmmShell({ selectedMonth, onMonthChange, source, children }) {
   return (
-    <div className="sm-page space-y-7">
+    <div className="space-y-7">
       <div className="ui-panel flex flex-col gap-3 px-4 py-3.5 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
           <MonthSelector value={selectedMonth} onChange={onMonthChange} />
@@ -369,7 +369,7 @@ function GoalKpi({ goal = {} }) {
       <p className="sm-label">Monthly goal</p>
       <div className="mt-3 flex flex-wrap items-end gap-2">
         <p className="sm-num text-[30px] leading-none">{hasValue ? `${goal.value}%` : '—'}</p>
-        <span className="pb-0.5 text-[13px] text-muted">
+        <span className="whitespace-nowrap pb-0.5 text-[13px] text-muted">
           {formatOptional(goal.current)} / {formatOptional(goal.target)}
         </span>
       </div>
@@ -438,7 +438,8 @@ function percentBadge(value) {
 }
 
 function postsBreakdownLabel(byType = {}) {
-  return `${byType.reel || 0} Reels · ${byType.carousel || 0} Carousel · ${byType.static || 0} Static`
+  const reels = byType.reel || 0
+  return `${reels} ${reels === 1 ? 'Reel' : 'Reels'} · ${byType.carousel || 0} Carousel · ${byType.static || 0} Static`
 }
 
 function followersCaption(net) {

@@ -67,7 +67,7 @@ const monthStats = {
 const MOCK_TARGET = 16000
 
 const monthlyTrends = {
-  followers: [218, 370, 455, 402, 486, 528],
+  followers: [13290, 13660, 14115, 14517, 15003, 15420],
   reelViews: [12100, 13800, 14900, 15600, 17100, 18200],
 }
 
@@ -181,7 +181,7 @@ export function getSmmMonthData(month) {
       {
         key: 'followers',
         title: 'Followers',
-        metricLabel: 'Net за місяць',
+        metricLabel: 'Followers на кінець місяця',
         unit: '',
         data: monthlyTrends.followers.map((value, index) => mockMonthPoint(monthKey, index, value)),
       },
