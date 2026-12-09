@@ -92,7 +92,7 @@ function kpiTiles(report) {
       hint: kpis.follows
         ? ''
         : (report.byType || []).some((item) => item?.type === 'subs')
-          ? 'внесіть Followers у кампанії нижче'
+          ? 'внесіть Followers у кампанії чи креативах нижче'
           : 'Немає кампаній на підписку',
     })
   }

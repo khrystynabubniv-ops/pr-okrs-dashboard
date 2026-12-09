@@ -3,9 +3,59 @@ import { ChevronDown, ChevronUp, MessageSquare } from 'lucide-react'
 import { commentsLabel, creativeMetrics, formatMoney } from '../../lib/promo'
 import { CreativePreview } from './PromoParts'
 
+// Followers typed in from Ads Manager ("Читачі в Instagram") for a follower campaign or one of its ads:
+// Meta's API does not report Instagram follows. Saved on blur / Enter; empty removes the value.
+export function FollowsInput({ target, onSave, label, hint, placeholder = 'внести', compact = false }) {
+  const initial = target.followsManual ?? ''
+  const [value, setValue] = useState(String(initial))
+  const [state, setState] = useState('')
+
+  async function save() {
+    const trimmed = value.trim()
+    if (trimmed === String(initial)) return
+    if (trimmed !== '' && !/^\d+$/.test(trimmed)) {
+      setState('ціле число від 0')
+      return
+    }
+
+    setState('збереження…')
+    try {
+      await onSave(target, trimmed === '' ? null : Number(trimmed))
+      setState('збережено')
+    } catch (error) {
+      setState(`не збережено: ${error.message}`)
+    }
+  }
+
+  return (
+    <label className={`pr-follows-input${compact ? ' compact' : ''}`}>
+      <span>{label}</span>
+      <input
+        type="number"
+        min="0"
+        step="1"
+        inputMode="numeric"
+        className="er-input"
+        placeholder={placeholder}
+        aria-label={`Followers: ${target.title || target.name}`}
+        value={value}
+        onChange={(event) => {
+          setValue(event.target.value)
+          setState('')
+        }}
+        onBlur={save}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') event.currentTarget.blur()
+        }}
+      />
+      {state || hint ? <em>{state || hint}</em> : null}
+    </label>
+  )
+}
+
 // One ad: preview with label, name, budget share, clicks/CTR/CPC and a comments link.
 // `type` is the campaign type (subs shows followers instead of clicks).
-export function CreativeCard({ creative, type, currency, onOpen }) {
+export function CreativeCard({ creative, type, currency, onOpen, onFollows }) {
   const metrics = creativeMetrics(creative, type, currency)
 
   return (
@@ -31,6 +81,15 @@ export function CreativeCard({ creative, type, currency, onOpen }) {
           </div>
         ))}
       </div>
+      {onFollows && creative.followsKey ? (
+        <FollowsInput
+          key={`${creative.followsKey}:${creative.followsManual ?? ''}`}
+          target={creative}
+          onSave={onFollows}
+          label="Followers креативу"
+          compact
+        />
+      ) : null}
       <button
         type="button"
         className={`pr-comment-chip${creative.commentsCount ? ' has' : ''}`}
@@ -75,7 +134,7 @@ function useColumns() {
 }
 
 // Shows only the first row of ads; "Показати все" reveals the rest.
-export function CreativeGrid({ creatives, type, currency, onOpen }) {
+export function CreativeGrid({ creatives, type, currency, onOpen, onFollows }) {
   const columns = useColumns()
   const [expanded, setExpanded] = useState(false)
   const collapsible = creatives.length > columns
@@ -91,6 +150,7 @@ export function CreativeGrid({ creatives, type, currency, onOpen }) {
             type={type}
             currency={currency}
             onOpen={onOpen}
+            onFollows={onFollows}
           />
         ))}
       </div>

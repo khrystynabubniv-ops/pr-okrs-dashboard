@@ -1772,3 +1772,24 @@ button.pr-preview:focus-visible {
   color: var(--muted);
   font-style: normal;
 }
+
+.pr-follows-input.compact {
+  max-width: none;
+  margin-top: 0;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  column-gap: 10px;
+}
+
+.pr-follows-input.compact span {
+  font-size: 10px;
+}
+
+.pr-follows-input.compact .er-input {
+  min-height: 0;
+  padding: 6px 10px;
+}
+
+.pr-follows-input.compact em {
+  grid-column: 1 / -1;
+}

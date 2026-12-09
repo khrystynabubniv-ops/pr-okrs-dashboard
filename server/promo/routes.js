@@ -4,6 +4,7 @@ import {
   PLATFORMS,
   buildCampaigns,
   buildReport,
+  creativeFollowsKey,
   followsKey,
   isMonthKey,
   normalizeTypeFilter,
@@ -151,6 +152,8 @@ export function registerPromoRoutes(app, deps) {
       cpc: item.cpc,
       follows: item.follows,
       cpf: item.cpf,
+      followsKey: item.followsKey,
+      followsManual: item.followsManual ?? null,
       hookRate: item.hookRate,
       holdRate: item.holdRate,
       label: item.label,
@@ -245,15 +248,13 @@ export function registerPromoRoutes(app, deps) {
     }
 
     const snapshot = await store.getSnapshot(month)
-    const campaign = snapshot
-      ? buildCampaigns(snapshot, 'subs').find((item) => followsKey(item) === key)
-      : null
-    if (!campaign) throw createHttpError(404, 'Кампанію на підписників не знайдено серед кампаній цього місяця.')
+    const target = snapshot ? findFollowsTarget(buildCampaigns(snapshot, 'subs'), key) : null
+    if (!target) throw createHttpError(404, 'Кампанію чи креатив на підписників не знайдено серед кампаній цього місяця.')
 
     const saved = await store.setFollows({
       monthKey: month,
       campaignKey: key,
-      title: campaign.title,
+      title: target.title,
       follows,
       userId: request.user?.id,
     })
@@ -465,4 +466,14 @@ export function registerPromoRoutes(app, deps) {
   app.post('/api/promo/vacancies/:vacancyKey/comments', requireAuth, vacancyComments.add)
   app.patch('/api/promo/vacancies/:vacancyKey/comments/:id', requireAuth, vacancyComments.update)
   app.delete('/api/promo/vacancies/:vacancyKey/comments/:id', requireAuth, vacancyComments.remove)
+}
+
+// A follower campaign (key "meta:<id>") or one of its ads (key "meta:<id>:ad:<adId>").
+function findFollowsTarget(campaigns, key) {
+  for (const campaign of campaigns) {
+    if (followsKey(campaign) === key) return { title: campaign.title }
+    const creative = campaign.creatives.find((item) => creativeFollowsKey(campaign, item) === key)
+    if (creative) return { title: `${campaign.title} · ${creative.name}` }
+  }
+  return null
 }
