@@ -1,32 +1,26 @@
 import { useMemo, useState } from 'react'
-import { AlertTriangle, LayoutGrid, PlugZap, Table2, TrendingDown, TrendingUp } from 'lucide-react'
+import { AlertTriangle, ArrowRight, Eye, Info, LayoutGrid, PlugZap, Table2 } from 'lucide-react'
 import { useSearchParams } from 'react-router-dom'
 import { InstagramIcon } from '../components/icons/InstagramIcon'
 import { MonthSelector } from '../components/MonthSelector'
-import { AiInsightsCard } from '../components/smm/AiInsightsCard'
-import { ConclusionsNotes } from '../components/smm/ConclusionsNotes'
-import { ContentTypeBreakdown } from '../components/smm/ContentTypeBreakdown'
-import { MonthlyBreakdownTable } from '../components/smm/MonthlyBreakdownTable'
+import { ContentNotes } from '../components/smm/ContentNotes'
 import { PostCard } from '../components/smm/PostCard'
 import { PostsTable } from '../components/smm/PostsTable'
-import { SmmSourceIndicator, StatusHero } from '../components/smm/StatusHero'
+import { SmmConclusions } from '../components/smm/SmmConclusions'
 import { TrendChart } from '../components/smm/TrendChart'
 import { useSmmData } from '../hooks/useSmmData'
-import {
-  buildSmmInsightsPayload,
-  formatNumber,
-  monthToIsoMonth,
-} from '../lib/smmData'
+import { buildSmmInsightsPayload, formatNumber, monthToIsoMonth } from '../lib/smmData'
+import { formatCompact, monthLocative, pluralUk } from '../lib/smmFormat'
+import './Smm.css'
 
 const anchors = [
-  { href: '#glance', label: 'Огляд' },
-  { href: '#trends', label: 'Тренди' },
-  { href: '#formats', label: 'Формати' },
+  { href: '#overview', label: 'Огляд' },
+  { href: '#content', label: 'Контент' },
   { href: '#posts', label: 'Пости' },
   { href: '#conclusions', label: 'Висновки' },
 ]
 
-const REEL_POST_VIEW_TARGET = 15000
+const TRIAL = 'Пробний'
 
 export function SmmPage({ selectedMonth, onMonthChange }) {
   const [searchParams] = useSearchParams()
@@ -35,21 +29,18 @@ export function SmmPage({ selectedMonth, onMonthChange }) {
   const [connectionNotice, setConnectionNotice] = useState('')
   const [postFilter, setPostFilter] = useState('latest')
   const [postView, setPostView] = useState('cards')
-  const monthKey = monthToIsoMonth(selectedMonth)
+  const monthKey = data?.monthKey || monthToIsoMonth(selectedMonth)
   const insightsPayload = useMemo(() => buildSmmInsightsPayload(data), [data])
   const insightsUnavailableReason = data?.meta?.isEmptyMonth
     ? 'Недостатньо даних для аналізу цього місяця'
     : ''
   const postTabs = useMemo(() => buildPostTabs(data?.posts || []), [data])
   const activePostTab = postTabs.find((tab) => tab.key === postFilter) || postTabs[0]
+  const goalViews = data?.targets?.postReelViews || data?.targets?.reelViews || null
 
   if (loading) {
     return (
-      <SmmShell
-        selectedMonth={selectedMonth}
-        onMonthChange={onMonthChange}
-        source="Meta Business Suite"
-      >
+      <SmmShell selectedMonth={selectedMonth} onMonthChange={onMonthChange} source="Meta Business Suite">
         <SmmSkeleton />
       </SmmShell>
     )
@@ -57,22 +48,16 @@ export function SmmPage({ selectedMonth, onMonthChange }) {
 
   if (error) {
     return (
-      <SmmShell
-        selectedMonth={selectedMonth}
-        onMonthChange={onMonthChange}
-        source="Meta Business Suite"
-      >
+      <SmmShell selectedMonth={selectedMonth} onMonthChange={onMonthChange} source="Meta Business Suite">
         <section className="panel px-6 py-8">
           <div className="flex max-w-3xl items-start gap-3">
             <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-warn" />
             <div>
-              <p className="text-sm font-semibold text-ink">
-                Live-дані Meta не завантажились
-              </p>
+              <p className="text-sm font-semibold text-ink">Live-дані Meta не завантажились</p>
               <p className="mt-2 text-sm leading-6 text-ink2">{error.message}</p>
               <p className="mt-2 text-sm leading-6 text-ink3">
-                Demo-цифри тут більше не показуємо, щоб не плутати їх з реальними
-                показниками акаунта.
+                Demo-цифри тут більше не показуємо, щоб не плутати їх з реальними показниками
+                акаунта.
               </p>
             </div>
           </div>
@@ -83,26 +68,20 @@ export function SmmPage({ selectedMonth, onMonthChange }) {
 
   if (!data) {
     return (
-      <SmmShell
-        selectedMonth={selectedMonth}
-        onMonthChange={onMonthChange}
-        source="Meta Business Suite"
-      >
+      <SmmShell selectedMonth={selectedMonth} onMonthChange={onMonthChange} source="Meta Business Suite">
         <section className="panel grid min-h-96 place-items-center px-6 py-12 text-center">
           <div className="max-w-md">
             <div className="mx-auto grid h-14 w-14 place-items-center rounded-full bg-soft text-accent2">
               <InstagramIcon className="h-7 w-7" />
             </div>
-            <h2 className="mt-5 text-xl font-semibold text-ink">
-              Немає даних з Instagram
-            </h2>
+            <h2 className="mt-5 text-xl font-semibold text-ink">Немає даних з Instagram</h2>
             <p className="mt-2 text-sm leading-6 text-ink2">
               Підключення Meta Business Suite ще не активне для цього workspace.
             </p>
             <button
               type="button"
               onClick={() => setConnectionNotice('Інтеграція в розробці')}
-            className="ui-button ui-button-primary mt-5"
+              className="ui-button ui-button-primary mt-5"
             >
               <PlugZap className="h-4 w-4" />
               Підключити Instagram
@@ -116,294 +95,397 @@ export function SmmPage({ selectedMonth, onMonthChange }) {
     )
   }
 
+  const { kpis, contentByType = {} } = data
+  const followersTrend = data.trends?.find((trend) => trend.key === 'followers')
+  const reelViewsTrend = data.trends?.find((trend) => trend.key === 'reelViews')
+  const postsCount = kpis.postsPerMonth?.value ?? 0
+  const allPostsUrl = data.meta?.profileUrl || ''
+
   return (
-    <SmmShell
-      selectedMonth={selectedMonth}
-      onMonthChange={onMonthChange}
-      source={data.source}
-    >
-      {data.integrationError ? (
+    <SmmShell selectedMonth={selectedMonth} onMonthChange={onMonthChange} source={data.source}>
+      {data.integrationError || data.meta?.accountInsightsError ? (
         <section className="rounded-[10px] border border-warn/30 bg-warmsoft px-4 py-3">
           <div className="flex items-start gap-3">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warn" />
             <div>
               <p className="text-sm font-semibold text-ink">
-                Live-дані Meta не завантажились.
+                {data.integrationError
+                  ? 'Live-дані Meta не завантажились.'
+                  : 'Частина account insights Meta не завантажилась.'}
               </p>
-              <p className="mt-1 text-sm leading-5 text-ink2">{data.integrationError}</p>
+              <p className="mt-1 text-sm leading-5 text-ink2">
+                {data.integrationError || data.meta.accountInsightsError}
+              </p>
             </div>
           </div>
         </section>
       ) : null}
 
-      <section id="glance" className="scroll-mt-28 space-y-5">
-        <StatusHero status={data.status} signals={data.signals} />
-
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-          <SmmKpiCard
-            label={data.kpis.followers.label}
-            value={formatOptionalNumber(data.kpis.followers.value)}
-            delta={data.kpis.followers.delta}
-            detail={data.kpis.followers.detail}
-          />
-          <SmmKpiCard
-            label={data.kpis.averageReelViews.label}
-            value={formatOptionalNumber(data.kpis.averageReelViews.value)}
-            deltaPercent={data.kpis.averageReelViews.deltaPercent}
-            detail={data.kpis.averageReelViews.detail}
-          />
-          <SmmKpiCard
-            label={data.kpis.shares.label}
-            value={formatOptionalNumber(data.kpis.shares.value)}
-            deltaPercent={data.kpis.shares.deltaPercent}
-            detail={data.kpis.shares.detail}
-          />
-          <SmmKpiCard
-            label={data.kpis.goalProgress.label}
-            value={formatOptionalPercent(data.kpis.goalProgress.value)}
-            detail={data.kpis.goalProgress.detail}
-            progress={data.kpis.goalProgress.value}
-          />
+      <section id="overview" className="sm-panel">
+        <div className="sm-panel-head">
+          <h2 className="sm-panel-title">Instagram · Огляд місяця</h2>
         </div>
-
-        <MonthlyBreakdownTable rows={data.monthlyBreakdown} />
-      </section>
-
-      <section id="trends" className="scroll-mt-28 space-y-4">
-        <div>
-          <p className="section-label">Drill-down</p>
-          <h2 className="mt-1 text-lg font-semibold text-ink">Тренди за 12 тижнів</h2>
-        </div>
-        <div className="grid gap-4 lg:grid-cols-3">
-          {data.trends.map((trend) => (
-            <TrendChart key={trend.key} trend={trend} />
-          ))}
-        </div>
-      </section>
-
-      <section id="formats" className="scroll-mt-28">
-        <ContentTypeBreakdown items={data.contentTypeBreakdown} />
-      </section>
-
-      <section id="posts" className="scroll-mt-28 space-y-4">
-        <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
-          <div>
-            <p className="section-label">Content performance</p>
-            <h2 className="mt-1 text-lg font-semibold text-ink">Пости</h2>
+        <div className="sm-panel-body">
+          <div className="sm-kpi-grid">
+            <FollowersKpi followers={kpis.followers} />
+            <KpiCard
+              label="Avg Reels views"
+              value={formatOptional(kpis.averageReelViews?.value)}
+              badge={percentBadge(kpis.averageReelViews?.deltaPercent)}
+              detail={
+                kpis.averageReelViews?.value === null
+                  ? 'Reels цього місяця ще немає'
+                  : 'vs last month, excl. trial Reels'
+              }
+            />
+            <KpiCard
+              label="Posts per month"
+              value={formatNumber(postsCount)}
+              badge={
+                kpis.postsPerMonth?.trial
+                  ? { text: `+${kpis.postsPerMonth.trial} trial`, tone: 'mute' }
+                  : null
+              }
+              detail={postsBreakdownLabel(kpis.postsPerMonth?.byType)}
+            />
+            <KpiCard
+              label="Shares per month"
+              value={formatOptional(kpis.shares?.value)}
+              badge={percentBadge(kpis.shares?.deltaPercent)}
+              detail="vs last month"
+            />
+            <GoalKpi goal={kpis.goalProgress} />
           </div>
-          <div className="flex items-center gap-3">
-            <p className="text-sm font-medium text-ink3">
+
+          <div className="grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(300px,1fr))]">
+            {followersTrend ? (
+              <TrendChart
+                trend={followersTrend}
+                headline={formatSigned(kpis.followers?.netFollowers)}
+                caption={followersCaption(kpis.followers?.netFollowers)}
+                tone={toneForNumber(kpis.followers?.netFollowers)}
+              />
+            ) : null}
+            {reelViewsTrend ? (
+              <TrendChart
+                trend={reelViewsTrend}
+                headline={formatCompact(kpis.averageReelViews?.value)}
+                caption={reelViewsCaption(kpis.averageReelViews?.deltaPercent)}
+                tone={toneForNumber(kpis.averageReelViews?.deltaPercent)}
+                note={`12 weeks · line = ${formatCompact(reelViewsTrend.target)} goal`}
+              />
+            ) : null}
+          </div>
+        </div>
+      </section>
+
+      <section id="content" className="sm-panel">
+        <div className="sm-panel-head">
+          <h2 className="sm-panel-title">Контент місяця</h2>
+        </div>
+        <div className="sm-panel-body">
+          <p className="sm-heading">
+            У {monthLocative(monthKey)} ми запостили {formatNumber(postsCount)}{' '}
+            {pluralUk(postsCount, 'пост', 'пости', 'постів')}
+          </p>
+          <div className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(180px,1fr))]">
+            <FormatTile
+              label="Reels"
+              count={contentByType.reel?.count}
+              detail={`avg views ${formatOptional(contentByType.reel?.avgViews)}`}
+            />
+            <FormatTile
+              label="Carousel"
+              count={contentByType.carousel?.count}
+              detail={`avg reach ${formatOptional(contentByType.carousel?.avgReach)}`}
+            />
+            <FormatTile
+              label="Static"
+              count={contentByType.static?.count}
+              detail={`avg reach ${formatOptional(contentByType.static?.avgReach)}`}
+            />
+            <FormatTile
+              label="Trial Reels"
+              count={contentByType.trialReels?.count}
+              detail="excluded from averages"
+              muted
+            />
+          </div>
+          <ContentNotes monthKey={monthKey} />
+        </div>
+      </section>
+
+      <section id="posts" className="sm-panel">
+        <div className="sm-panel-head">
+          <h2 className="sm-panel-title">Instagram · Пости</h2>
+          <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1">
+            <p className="sm-panel-note">
+              Benchmark: Reels ≥ {formatNumber(goalViews || 0)} views ·{' '}
               {activePostTab.posts.length} з {data.posts.length} публікацій
             </p>
+            {allPostsUrl ? (
+              <a
+                href={allPostsUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 text-[13px] font-semibold text-accent no-underline hover:text-accent-d"
+              >
+                Усі публікації
+                <ArrowRight className="h-3.5 w-3.5" />
+              </a>
+            ) : null}
+          </div>
+        </div>
+        <div className="sm-panel-body">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex gap-2 overflow-x-auto pb-0.5" role="tablist" aria-label="Фільтр постів">
+              {postTabs.map((tab) => (
+                <button
+                  key={tab.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={activePostTab.key === tab.key}
+                  onClick={() => setPostFilter(tab.key)}
+                  className={`sm-tab ${activePostTab.key === tab.key ? 'is-active' : ''}`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
             <div className="inline-flex rounded-md border border-line bg-white p-1">
-              <button
-                type="button"
-                onClick={() => setPostView('cards')}
-                aria-label="Картки"
-                title="Картки"
-                className={`inline-flex h-7 w-7 items-center justify-center rounded transition ${
-                  postView === 'cards' ? 'bg-accent text-white' : 'text-ink3 hover:text-ink'
-                }`}
-              >
+              <ViewToggle active={postView === 'cards'} label="Картки" onClick={() => setPostView('cards')}>
                 <LayoutGrid className="h-4 w-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setPostView('table')}
-                aria-label="Таблиця"
-                title="Таблиця"
-                className={`inline-flex h-7 w-7 items-center justify-center rounded transition ${
-                  postView === 'table' ? 'bg-accent text-white' : 'text-ink3 hover:text-ink'
-                }`}
-              >
+              </ViewToggle>
+              <ViewToggle active={postView === 'table'} label="Таблиця" onClick={() => setPostView('table')}>
                 <Table2 className="h-4 w-4" />
-              </button>
+              </ViewToggle>
             </div>
           </div>
+          {postView === 'table' ? (
+            <PostsTable posts={activePostTab.posts} onVariantChange={refresh} />
+          ) : activePostTab.posts.length ? (
+            <div className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr))]">
+              {activePostTab.posts.map((post) => (
+                <PostCard key={post.id} post={post} goalViews={goalViews} onVariantChange={refresh} />
+              ))}
+            </div>
+          ) : (
+            <p className="sm-card m-0 px-4 py-6 text-center text-sm text-muted">
+              Немає публікацій за цим фільтром.
+            </p>
+          )}
         </div>
-        <div className="flex gap-2 overflow-x-auto">
-          {postTabs.map((tab) => (
-            <button
-              key={tab.key}
-              type="button"
-              onClick={() => setPostFilter(tab.key)}
-              className={`shrink-0 rounded-md px-3 py-2 text-sm font-semibold transition ${
-                activePostTab.key === tab.key
-                  ? 'bg-accent text-white'
-                  : 'border border-line bg-white text-ink2 hover:bg-hover-soft hover:text-ink'
-              }`}
-            >
-              {tab.label}
-              <span className="ml-2 text-xs opacity-75">{tab.posts.length}</span>
-            </button>
-          ))}
-        </div>
-        {postView === 'table' ? (
-          <PostsTable posts={activePostTab.posts} onVariantChange={refresh} />
-        ) : (
-          <div className="grid gap-4 lg:grid-cols-3">
-            {activePostTab.posts.map((post) => (
-              <PostCard key={post.id} post={post} onVariantChange={refresh} />
-            ))}
-          </div>
-        )}
       </section>
 
-      <section id="conclusions" className="scroll-mt-28 space-y-4">
-        <div>
-          <p className="section-label">Підсумок</p>
-          <h2 className="mt-1 text-lg font-semibold text-ink">Висновки та рекомендації</h2>
-        </div>
-        <div className="grid gap-4 xl:grid-cols-2">
-          <AiInsightsCard
-            monthKey={monthKey}
-            monthLabel={selectedMonth}
-            payload={insightsPayload}
-            unavailableReason={insightsUnavailableReason}
-          />
-          <ConclusionsNotes monthKey={monthKey} />
-        </div>
-      </section>
+      <SmmConclusions
+        monthKey={monthKey}
+        payload={insightsPayload}
+        unavailableReason={insightsUnavailableReason}
+      />
     </SmmShell>
   )
 }
 
 function SmmShell({ selectedMonth, onMonthChange, source, children }) {
   return (
-    <div className="space-y-6">
-      <div className="ui-panel flex flex-col gap-4 px-4 py-4 lg:flex-row lg:items-center lg:justify-between">
+    <div className="space-y-7">
+      <div className="ui-panel flex flex-col gap-3 px-4 py-3.5 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
           <MonthSelector value={selectedMonth} onChange={onMonthChange} />
-          <nav className="flex gap-1 overflow-x-auto">
+          <nav className="flex gap-1 overflow-x-auto" aria-label="Розділи SMM">
             {anchors.map((anchor) => (
               <a
                 key={anchor.href}
                 href={anchor.href}
-                className="shrink-0 rounded-button px-3 py-2 text-sm font-semibold text-muted transition hover:bg-hover-soft hover:text-ink"
+                className="shrink-0 rounded-button px-3 py-2 text-sm font-semibold text-accent no-underline transition hover:bg-hover-soft hover:text-accent-d"
               >
                 {anchor.label}
               </a>
             ))}
           </nav>
         </div>
-        <SmmSourceIndicator source={source} />
+        <span className="inline-flex items-center gap-2 text-xs font-semibold text-muted">
+          <span className="relative flex h-2 w-2">
+            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-pos opacity-40" />
+            <span className="relative inline-flex h-2 w-2 rounded-full bg-pos" />
+          </span>
+          <Eye className="h-3.5 w-3.5 text-accent" />
+          {source || 'Meta Business Suite'}
+        </span>
       </div>
       {children}
     </div>
   )
 }
 
-function SmmKpiCard({ label, value, delta, deltaPercent, detail, progress }) {
-  const hasDelta =
-    (delta !== undefined && delta !== null) ||
-    (deltaPercent !== undefined && deltaPercent !== null)
-  const deltaValue = delta ?? deltaPercent
-  const isPositive = Number(deltaValue) >= 0
-  const DeltaIcon = isPositive ? TrendingUp : TrendingDown
-
+function KpiCard({ label, value, badge, detail, help = '' }) {
   return (
-    <article className="panel px-4 py-4">
-      <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">
-        {label}
-      </p>
+    <article className="sm-card sm-kpi">
+      <p className="sm-label">{label}</p>
       <div className="mt-3 flex flex-wrap items-end gap-2">
-        <p className="mono text-2xl font-bold leading-none text-ink">{value}</p>
-        {hasDelta ? (
-          <span
-            className={`mb-0.5 inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold ${
-              isPositive ? 'bg-good-soft text-good' : 'bg-warn-soft text-warn'
-            }`}
-          >
-            <DeltaIcon className="h-3.5 w-3.5" />
-            {formatDelta(deltaValue, deltaPercent !== undefined)}
+        <p className="sm-num text-[30px] leading-none">{value}</p>
+        {badge ? <span className={`sm-badge sm-badge-${badge.tone}`}>{badge.text}</span> : null}
+      </div>
+      <p className="mt-2.5 flex items-center gap-1 text-[13px] leading-5 text-muted">
+        <span>{detail}</span>
+        {help ? (
+          <span title={help} aria-label={help} className="inline-flex shrink-0">
+            <Info className="h-3.5 w-3.5" />
           </span>
         ) : null}
-      </div>
-      {progress !== undefined ? (
-        <div className="mt-4">
-          <div className="h-2 overflow-hidden rounded-full bg-line2">
-            <div
-              className="h-full rounded-tag bg-accent"
-              style={{
-                width:
-                  progress === null
-                    ? '0%'
-                    : `${Math.min(100, Number(progress || 0))}%`,
-              }}
-            />
-          </div>
-        </div>
-      ) : null}
-      <p className="mt-3 text-sm leading-5 text-muted">{detail}</p>
+      </p>
     </article>
+  )
+}
+
+function FollowersKpi({ followers = {} }) {
+  const net = followers.netFollowers
+  const hasNew = Number.isFinite(followers.newFollowers)
+  const hasUnfollows = Number.isFinite(followers.unfollows)
+  const detail =
+    hasNew || hasUnfollows
+      ? `${hasNew ? formatNumber(followers.newFollowers) : '—'} new · ${
+          hasUnfollows ? formatNumber(followers.unfollows) : '—'
+        } unfollows`
+      : '— new · — unfollows'
+
+  return (
+    <KpiCard
+      label="Followers"
+      value={formatOptional(followers.value)}
+      badge={Number.isFinite(net) ? { text: formatSigned(net), tone: net >= 0 ? 'good' : 'warn' } : null}
+      detail={detail}
+      help={followers.unavailableReason || ''}
+    />
+  )
+}
+
+function GoalKpi({ goal = {} }) {
+  const hasValue = goal.value !== null && goal.value !== undefined
+
+  return (
+    <article className="sm-card sm-kpi sm-kpi-goal">
+      <p className="sm-label">Monthly goal</p>
+      <div className="mt-3 flex flex-wrap items-end gap-2">
+        <p className="sm-num text-[30px] leading-none">{hasValue ? `${goal.value}%` : '—'}</p>
+        <span className="pb-0.5 text-[13px] text-muted">
+          {formatOptional(goal.current)} / {formatOptional(goal.target)}
+        </span>
+      </div>
+      <div className="sm-progress mt-3.5" aria-hidden="true">
+        <div style={{ width: `${hasValue ? Math.min(100, Number(goal.value)) : 0}%` }} />
+      </div>
+      <p className="mt-2.5 text-[13px] text-muted">
+        avg Reels views · goal {formatCompact(goal.target)}
+      </p>
+    </article>
+  )
+}
+
+function FormatTile({ label, count, detail, muted = false }) {
+  return (
+    <div className={`sm-stat p-3.5 ${muted ? 'bg-surface-2' : ''}`}>
+      <p className="sm-label">{label}</p>
+      <p className="sm-num mt-1.5 text-2xl">{formatNumber(count || 0)}</p>
+      <p className="mt-1 text-[13px] text-muted">{detail}</p>
+    </div>
+  )
+}
+
+function ViewToggle({ active, label, onClick, children }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={label}
+      aria-pressed={active}
+      title={label}
+      className={`inline-flex h-7 w-7 items-center justify-center rounded transition ${
+        active ? 'bg-accent text-white' : 'text-ink3 hover:text-ink'
+      }`}
+    >
+      {children}
+    </button>
   )
 }
 
 function SmmSkeleton() {
   return (
-    <div className="space-y-5">
-      <div className="panel flex min-h-40 items-center px-5 py-5">
-        <div className="w-full animate-pulse space-y-4">
-          <div className="h-4 w-40 rounded bg-line2" />
-          <div className="h-7 w-72 max-w-full rounded bg-line2" />
-          <div className="h-4 w-96 max-w-full rounded bg-line2" />
+    <div className="space-y-6">
+      {[1, 2, 3].map((panel) => (
+        <div key={panel} className="sm-panel">
+          <div className="sm-panel-head">
+            <div className="h-3 w-40 animate-pulse rounded bg-line2" />
+          </div>
+          <div className="sm-panel-body">
+            <div className="grid gap-4 md:grid-cols-3 xl:grid-cols-5">
+              {[1, 2, 3, 4, 5].map((item) => (
+                <div key={item} className="h-28 animate-pulse rounded-[10px] bg-line2/70" />
+              ))}
+            </div>
+          </div>
         </div>
-      </div>
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-        {[1, 2, 3, 4].map((item) => (
-          <div key={item} className="h-32 animate-pulse rounded-[10px] bg-line2/70" />
-        ))}
-      </div>
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1.9fr)_minmax(320px,1fr)]">
-        <div className="h-72 animate-pulse rounded-[10px] bg-line2/70" />
-        <div className="h-72 animate-pulse rounded-[10px] bg-line2/70" />
-      </div>
-      <div className="grid gap-4 lg:grid-cols-3">
-        {[1, 2, 3].map((item) => (
-          <div key={item} className="h-44 animate-pulse rounded-[10px] bg-line2/70" />
-        ))}
-      </div>
-      <div className="grid gap-4 lg:grid-cols-3">
-        {[1, 2, 3].map((item) => (
-          <div key={item} className="h-96 animate-pulse rounded-[10px] bg-line2/70" />
-        ))}
-      </div>
+      ))}
     </div>
   )
 }
 
-function formatDelta(value, isPercent) {
-  const number = Number(value || 0)
-  const prefix = number > 0 ? '+' : ''
-  return `${prefix}${number}${isPercent ? '%' : ''}`
+function percentBadge(value) {
+  if (value === null || value === undefined || !Number.isFinite(Number(value))) return null
+  const number = Number(value)
+  return { text: `${number > 0 ? '+' : number < 0 ? '−' : ''}${Math.abs(number)}%`, tone: number >= 0 ? 'good' : 'warn' }
 }
 
-function formatOptionalNumber(value) {
+function postsBreakdownLabel(byType = {}) {
+  return `${byType.reel || 0} Reels · ${byType.carousel || 0} Carousel · ${byType.static || 0} Static`
+}
+
+function followersCaption(net) {
+  if (!Number.isFinite(net)) return 'net за місяць · Meta не віддала дані'
+  if (net > 0) return 'net за місяць · зростає'
+  if (net < 0) return 'net за місяць · падає'
+  return 'net за місяць · без змін'
+}
+
+function reelViewsCaption(deltaPercent) {
+  const badge = percentBadge(deltaPercent)
+  return badge ? `сер. на рілз · ${badge.text}` : 'сер. на рілз'
+}
+
+function toneForNumber(value) {
+  if (!Number.isFinite(Number(value)) || value === null) return 'muted'
+  return Number(value) >= 0 ? 'good' : 'warn'
+}
+
+function formatSigned(value) {
+  if (!Number.isFinite(value)) return '—'
+  return `${value > 0 ? '+' : value < 0 ? '−' : ''}${formatNumber(Math.abs(value))}`
+}
+
+function formatOptional(value) {
   return value === null || value === undefined ? '—' : formatNumber(value)
 }
 
-function formatOptionalPercent(value) {
-  return value === null || value === undefined ? '—' : `${value}%`
-}
-
 function buildPostTabs(posts) {
-  const regularPosts = sortPostsByDateDesc(
-    posts.filter((post) => post.variantTag !== 'Пробний'),
-  )
-  const trialPosts = sortPostsByDateDesc(
-    posts.filter((post) => post.variantTag === 'Пробний'),
-  )
-  const sortedByViews = [...regularPosts].sort(
-    (left, right) => Number(right.views || 0) - Number(left.views || 0),
-  )
-  const belowTargetPosts = regularPosts.filter(
-    (post) => post.type === 'reel' && Number(post.views || 0) < REEL_POST_VIEW_TARGET,
-  )
+  const regularPosts = sortPostsByDateDesc(posts.filter((post) => post.variantTag !== TRIAL))
+  const trialPosts = sortPostsByDateDesc(posts.filter((post) => post.variantTag === TRIAL))
+  const topBy = (getValue) =>
+    regularPosts
+      .filter((post) => Number.isFinite(getValue(post)))
+      .sort((left, right) => getValue(right) - getValue(left))
+      .slice(0, 6)
 
   return [
     { key: 'latest', label: 'Останні', posts: regularPosts },
-    { key: 'top', label: 'Топ за переглядами', posts: sortedByViews.slice(0, 6) },
-    { key: 'below', label: 'Reels нижче цілі', posts: belowTargetPosts },
+    { key: 'top-views', label: 'Топ: Views', posts: topBy((post) => Number(post.views)) },
+    { key: 'top-likes', label: 'Топ: Likes', posts: topBy((post) => Number(post.engagement?.likes)) },
+    {
+      key: 'top-followers',
+      label: 'Топ: New followers',
+      posts: topBy((post) =>
+        post.newFollowers === null || post.newFollowers === undefined ? NaN : Number(post.newFollowers),
+      ),
+    },
     { key: 'trial', label: 'Пробні', posts: trialPosts },
   ]
 }

@@ -35,6 +35,9 @@ import {
   saveStoredLinkedInReportData,
   saveStoredMonthlyFocusEntry,
   saveStoredSmmNotes,
+  saveStoredSmmConclusionItems,
+  listStoredSmmContentNotes,
+  replaceStoredSmmContentNotes,
   saveStoredSmmFollowers,
   saveStoredSmmPostOverride,
   updateBoardReportNotionPage,
@@ -51,6 +54,8 @@ const LINKEDIN_REPORT_FILE =
   process.env.LINKEDIN_REPORT_FILE || path.join(__dirname, 'data', 'linkedin-report.json')
 const SMM_NOTES_FILE =
   process.env.SMM_NOTES_FILE || path.join(__dirname, 'data', 'smm-notes.json')
+const SMM_CONTENT_NOTES_FILE =
+  process.env.SMM_CONTENT_NOTES_FILE || path.join(__dirname, 'data', 'smm-content-notes.json')
 const SMM_FOLLOWERS_FILE =
   process.env.SMM_FOLLOWERS_FILE || path.join(__dirname, 'data', 'smm-followers.json')
 const SMM_POST_OVERRIDES_FILE =
@@ -114,13 +119,9 @@ const LOOQME_COVERAGE_CACHE_TTL_MS = 5 * 60 * 1000
 const MAILCHIMP_REPORTS_CACHE_TTL_MS = 5 * 60 * 1000
 const SMM_DATA_CACHE_TTL_MS = 5 * 60 * 1000
 const SMM_EMPLOYEE_COUNT = parsePositiveNumber(process.env.SMM_EMPLOYEE_COUNT) || 310
-const SMM_REEL_VIEW_TARGET = parsePositiveNumber(process.env.SMM_REEL_VIEW_TARGET) || 15000
+const SMM_REEL_VIEW_TARGET = parsePositiveNumber(process.env.SMM_REEL_VIEW_TARGET) || 16000
 const SMM_POST_REEL_VIEW_TARGET =
-  parsePositiveNumber(process.env.SMM_POST_REEL_VIEW_TARGET) || 15000
-// ER тут — за підписниками (engagement / followers на початок місяця), а не за охопленням,
-// тож пороги нижчі за типові "reach-based" ER-бенчмарки (реальний діапазон акаунта — 0.6–2.9%).
-const SMM_ER_GREEN_THRESHOLD = parsePositiveNumber(process.env.SMM_ER_GREEN_THRESHOLD) || 2
-const SMM_ER_YELLOW_THRESHOLD = parsePositiveNumber(process.env.SMM_ER_YELLOW_THRESHOLD) || 1
+  parsePositiveNumber(process.env.SMM_POST_REEL_VIEW_TARGET) || SMM_REEL_VIEW_TARGET
 const SMM_MEDIA_INSIGHTS_LIMIT =
   parsePositiveNumber(process.env.SMM_MEDIA_INSIGHTS_LIMIT) || 12
 const META_GRAPH_DEFAULT_VERSION = 'v25.0'
@@ -4295,6 +4296,7 @@ async function fetchInstagramMedia(config, range) {
     'like_count',
     'comments_count',
     'is_shared_to_feed',
+    'children{media_type,media_url,thumbnail_url}',
   ].join(',')
 
   const url = metaUrl(config, `${config.accountId}/media`, {
@@ -4724,121 +4726,69 @@ function buildLiveSmmPayload({
   )
   const isEmptyMonth = selectedMedia.length === 0
   const reelViewsDelta =
-    currentStats.posts && previousStats.posts
+    currentStats.reels && previousStats.reels
       ? percentChange(currentStats.avgReelViews, previousStats.avgReelViews)
       : null
   const sharesDelta =
     currentStats.posts && previousStats.posts
       ? percentChange(currentStats.shares, previousStats.shares)
       : null
-  const goalProgress = isEmptyMonth
-    ? null
-    : SMM_REEL_VIEW_TARGET
-      ? clampPercent(Math.round((currentStats.avgReelViews / SMM_REEL_VIEW_TARGET) * 100))
-      : 0
-  const status = liveSmmStatus(currentStats, goalProgress)
+  const hasReels = currentStats.reels > 0
+  const goalProgress =
+    isEmptyMonth || !hasReels
+      ? null
+      : clampPercent(Math.round((currentStats.avgReelViews / SMM_REEL_VIEW_TARGET) * 100))
+  const contentByType = buildLiveContentByType(selectedMedia)
 
   return {
     month: smmMonthLabel(monthKey),
     monthKey,
     source: 'Meta Business Suite',
     sourceMode: 'live',
-    status,
-    signals: [
-      {
-        label: 'Приріст підписників',
-        value: isEmptyMonth ? '—' : formatSmmSigned(currentStats.netFollowers),
-        detail: isEmptyMonth
-          ? 'Показник зʼявиться після першої публікації місяця'
-          : currentStats.followersDetail,
-        tone:
-          isEmptyMonth
-            ? 'neutral'
-            : currentStats.netFollowers === null
-              ? 'yellow'
-              : currentStats.netFollowers >= 100
-                ? 'green'
-                : currentStats.netFollowers > 0
-                  ? 'yellow'
-                  : 'red',
-      },
-      {
-        label: 'ER',
-        value:
-          isEmptyMonth || currentStats.er === null
-            ? '—'
-            : `${formatSmmDecimal(currentStats.er)}%`,
-        detail:
-          currentStats.er === null && !isEmptyMonth
-            ? 'Немає даних про підписників на початок місяця'
-            : 'середній ER за місяць (за підписниками)',
-        tone:
-          isEmptyMonth || currentStats.er === null
-            ? 'neutral'
-            : currentStats.er >= SMM_ER_GREEN_THRESHOLD
-              ? 'green'
-              : currentStats.er >= SMM_ER_YELLOW_THRESHOLD
-                ? 'yellow'
-                : 'red',
-      },
-      {
-        label: 'Перегляди vs ціль',
-        value: isEmptyMonth
-          ? `— / ${formatSmmNumber(SMM_REEL_VIEW_TARGET)}`
-          : `${formatSmmNumber(currentStats.avgReelViews)} / ${formatSmmNumber(SMM_REEL_VIEW_TARGET)} (${goalProgress}%)`,
-        detail: 'середні перегляди рілз / ціль',
-        tone: isEmptyMonth
-          ? 'neutral'
-          : goalProgress >= 85
-            ? 'green'
-            : goalProgress >= 60
-              ? 'yellow'
-              : 'red',
-      },
-    ],
+    targets: {
+      reelViews: SMM_REEL_VIEW_TARGET,
+      postReelViews: SMM_POST_REEL_VIEW_TARGET,
+    },
     kpis: {
       followers: {
-        label: 'Підписники',
-        value: currentStats.followers,
-        delta: isEmptyMonth ? null : currentStats.netFollowers,
-        detail: isEmptyMonth
-          ? 'Поточна кількість акаунта; приріст зʼявиться після даних за місяць'
-          : currentStats.followersDetail,
+        value: currentStats.followers || null,
+        netFollowers: currentStats.netFollowers,
+        newFollowers: currentStats.newFollowers,
+        unfollows: currentStats.unfollows,
+        unavailableReason: currentStats.followersUnavailableReason,
       },
       averageReelViews: {
-        label: 'Середні перегляди рілз',
-        value: isEmptyMonth ? null : currentStats.avgReelViews,
+        value: hasReels ? currentStats.avgReelViews : null,
         deltaPercent: reelViewsDelta,
-        detail: isEmptyMonth ? 'Публікацій за місяць ще немає' : 'до минулого місяця',
+      },
+      postsPerMonth: {
+        value: currentStats.posts,
+        trial: currentStats.trialPosts,
+        byType: {
+          reel: contentByType.reel.count,
+          carousel: contentByType.carousel.count,
+          static: contentByType.static.count,
+        },
       },
       shares: {
-        label: 'Шери за місяць',
         value: isEmptyMonth ? null : currentStats.shares,
         deltaPercent: sharesDelta,
-        detail: isEmptyMonth ? 'Публікацій за місяць ще немає' : 'до минулого місяця',
       },
       goalProgress: {
-        label: 'Прогрес до цілі місяця',
         value: goalProgress,
-        current: currentStats.avgReelViews,
+        current: hasReels ? currentStats.avgReelViews : null,
         target: SMM_REEL_VIEW_TARGET,
-        detail: isEmptyMonth
-          ? `Ціль ${formatSmmNumber(SMM_REEL_VIEW_TARGET)} сер. переглядів рілз активується після першого Reel`
-          : `${formatSmmNumber(currentStats.avgReelViews)} / ${formatSmmNumber(SMM_REEL_VIEW_TARGET)} сер. переглядів рілз`,
       },
     },
     trends: buildLiveSmmTrends(taggedMedia, accountInsights, followActions, monthKey),
-    monthlyBreakdown: buildLiveMonthlyBreakdown(
-      taggedMedia,
-      accountInsights,
-      followActions,
-      monthKey,
-    ),
-    contentTypeBreakdown: buildLiveContentTypeBreakdown(selectedMedia),
-    posts: tagLiveSmmPosts(selectedMedia, followersByMonth, postOverrides).slice(0, 12),
+    contentByType,
+    posts: tagLiveSmmPosts(selectedMedia, postOverrides).slice(0, 12),
     meta: {
       accountId: textValue(profile.id),
       username: textValue(profile.username),
+      profileUrl: textValue(profile.username)
+        ? `https://www.instagram.com/${textValue(profile.username)}/`
+        : '',
       fetchedAt: new Date().toISOString(),
       accountInsightsError,
       isEmptyMonth,
@@ -4848,11 +4798,9 @@ function buildLiveSmmPayload({
 
 function calculateSmmStats(media, accountInsights, range, profile, followMetric) {
   const realMedia = media.filter((item) => item.variantTag !== 'Пробний')
-  const reels = media.filter((item) => item.type === 'reel')
   const realReels = realMedia.filter((item) => item.type === 'reel')
   const avgReelViews = Math.round(averageNumbers(realReels.map((item) => item.views)) || 0)
   const shares = sumNumbers(realMedia.map((item) => item.engagement?.shares))
-  const er = aggregateSmmErByFollowers(realMedia)
   const hasFollowActions = Number.isFinite(followMetric?.netFollowers)
   const hasFollowerHistory = hasInsightValues(accountInsights, ['follower_count'], range)
   const fallbackNewFollowers = hasFollowerHistory
@@ -4862,26 +4810,24 @@ function calculateSmmStats(media, accountInsights, range, profile, followMetric)
     ? Math.round(followMetric.newFollowers)
     : fallbackNewFollowers
   const unfollows = hasFollowActions ? Math.round(followMetric.unfollows) : null
-  const netFollowers = hasFollowActions
-    ? Math.round(followMetric.netFollowers)
-    : fallbackNewFollowers
+  const netFollowers = hasFollowActions ? Math.round(followMetric.netFollowers) : null
   const followers = Math.round(firstPositiveNumber([profile.followers_count, profile.followersCount]))
-  const followersDetail = hasFollowActions
-    ? `${formatSmmNumber(newFollowers)} нових · ${formatSmmNumber(unfollows)} відписок`
+  const followersUnavailableReason = hasFollowActions
+    ? ''
     : fallbackNewFollowers !== null
-      ? `${formatSmmNumber(fallbackNewFollowers)} нових · Meta не повернула breakdown follow_type для відписок`
-      : followMetric?.unavailableReason || 'Дані тимчасово недоступні'
+      ? 'Meta не повернула breakdown follow_type, тож net і відписки недоступні.'
+      : followMetric?.unavailableReason || 'Meta тимчасово не віддає follows_and_unfollows.'
 
   return {
     avgReelViews,
-    er,
     followers,
-    followersDetail,
+    followersUnavailableReason,
     netFollowers,
     newFollowers,
     unfollows,
-    posts: media.length,
-    reels: reels.length,
+    posts: realMedia.length,
+    trialPosts: media.length - realMedia.length,
+    reels: realReels.length,
     shares,
   }
 }
@@ -4889,7 +4835,6 @@ function calculateSmmStats(media, accountInsights, range, profile, followMetric)
 function normalizeInstagramMedia(rawMedia = {}, insights = {}, profile = {}) {
   const type = normalizeInstagramMediaType(rawMedia)
   const reach = Math.round(firstInsightNumber(insights, ['reach']) || 0)
-  const impressions = Math.round(firstInsightNumber(insights, ['impressions']) || 0)
   const views = Math.round(
     firstInsightNumber(insights, ['views', 'plays', 'impressions', 'reach']) || 0,
   )
@@ -4899,14 +4844,8 @@ function normalizeInstagramMedia(rawMedia = {}, insights = {}, profile = {}) {
   )
   const shares = Math.round(firstInsightNumber(insights, ['shares']) || 0)
   const saves = Math.round(firstInsightNumber(insights, ['saved']) || 0)
-  const totalInteractions = Math.round(
-    firstInsightNumber(insights, ['total_interactions']) || likes + comments + shares + saves,
-  )
   const hasFollows = hasInsightValues(insights, ['follows'])
   const follows = hasFollows ? Math.round(firstInsightNumber(insights, ['follows']) || 0) : null
-  // ERR (за охопленням) = взаємодії, включно з новими підписками з цього поста, / reach.
-  const engagementWithFollows = totalInteractions + (follows || 0)
-  const reachBase = reach || impressions || 0
   const post = {
     id: textValue(rawMedia.id),
     type,
@@ -4924,17 +4863,13 @@ function normalizeInstagramMedia(rawMedia = {}, insights = {}, profile = {}) {
       comments,
       shares,
       saves,
-      total: totalInteractions,
-      totalWithFollows: engagementWithFollows,
+      // Interactions на картці = Likes + Shares + Saves + Comments.
+      total: likes + shares + saves + comments,
     },
     newFollowers: follows,
     newFollowersUnavailableReason: hasFollows
       ? ''
       : smmMediaFollowsUnavailableReason(type),
-    // ER (за підписниками) рахується пізніше в enrichSmmMedia, коли відомий followersSnapshot для місяця поста.
-    er: null,
-    err: roundSmmDecimal(reachBase ? (engagementWithFollows / reachBase) * 100 : 0),
-    nonFollowerReach: reach,
     avgWatchTimeSeconds: normalizeWatchTimeSeconds(
       firstInsightNumber(insights, [
         'ig_reels_avg_watch_time',
@@ -4990,9 +4925,19 @@ function prioritizeSmmMediaForInsights(media, monthRange) {
     .map(({ item }) => item)
 }
 
+// Обкладинка = картинка з самого поста: thumbnail Reel, перший слайд каруселі, зображення статики.
 function instagramThumbnailUrl(rawMedia, type) {
+  if (type === 'carousel') {
+    const firstChild = Array.isArray(rawMedia.children?.data) ? rawMedia.children.data[0] : null
+    const childUrl = firstChild
+      ? textValue(firstChild.thumbnail_url) ||
+        (textValue(firstChild.media_type).toUpperCase() === 'VIDEO' ? '' : textValue(firstChild.media_url))
+      : ''
+    return childUrl || textValue(rawMedia.thumbnail_url) || textValue(rawMedia.media_url) || null
+  }
+
   if (rawMedia.thumbnail_url) return textValue(rawMedia.thumbnail_url)
-  if (type === 'static' || type === 'carousel') return textValue(rawMedia.media_url)
+  if (type === 'static') return textValue(rawMedia.media_url) || null
   return null
 }
 
@@ -5005,23 +4950,26 @@ function normalizeWatchTimeSeconds(value) {
 
 function buildLiveSmmTrends(media, accountInsights, followActions, monthKey) {
   const buckets = smmWeekBuckets(monthKey)
-  const periodLabel = `${smmShortDateLabel(buckets[0]?.from)} - ${smmShortDateLabel(
+  const periodLabel = `${smmShortDateLabel(buckets[0]?.from)} – ${smmShortDateLabel(
     buckets.at(-1)?.to,
   )}`
+  const weekPoint = (bucket, index) => ({
+    week: `W${index + 1} · ${smmWeekRangeShortLabel(bucket)}`,
+    axisLabel: `W${index + 1}`,
+  })
 
   return [
     {
       key: 'followers',
-      title: 'Підписники',
-      metricLabel: 'Приріст за тиждень',
+      title: 'Followers',
+      metricLabel: 'Net за тиждень',
       unit: '',
       periodLabel,
       data: buckets.map((bucket, index) => {
         const metric = smmFollowMetric(followActions, `week:${index}`)
 
         return {
-          week: smmWeekTooltipLabel(bucket, index),
-          axisLabel: smmWeekAxisLabel(bucket),
+          ...weekPoint(bucket, index),
           value: Number.isFinite(metric?.netFollowers)
             ? Math.round(metric.netFollowers)
             : hasInsightValues(accountInsights, ['follower_count'], bucket)
@@ -5032,111 +4980,48 @@ function buildLiveSmmTrends(media, accountInsights, followActions, monthKey) {
     },
     {
       key: 'reelViews',
-      title: 'Перегляди рілз',
-      metricLabel: 'Середні перегляди',
+      title: 'Avg Reels views',
+      metricLabel: 'Avg Reels views',
       unit: '',
       periodLabel,
-      data: buckets.map((bucket, index) => ({
-        week: smmWeekTooltipLabel(bucket, index),
-        axisLabel: smmWeekAxisLabel(bucket),
-        value: Math.round(
-          averageNumbers(
-            media
-              .filter(
-                (item) =>
-                  item.type === 'reel' &&
-                  item.variantTag !== 'Пробний' &&
-                  smmDateInRange(item.publishedAt, bucket),
-              )
-              .map((item) => item.views),
-          ) || 0,
-        ),
-      })),
-    },
-    {
-      key: 'er',
-      title: 'Середній ER',
-      metricLabel: 'Взаємодії / підписники на початок місяця',
-      unit: '%',
-      periodLabel,
-      data: buckets.map((bucket, index) => ({
-        week: smmWeekTooltipLabel(bucket, index),
-        axisLabel: smmWeekAxisLabel(bucket),
-        value: aggregateSmmErByFollowers(
-          media.filter((item) => smmDateInRange(item.publishedAt, bucket)),
-        ),
-      })),
+      target: SMM_REEL_VIEW_TARGET,
+      data: buckets.map((bucket, index) => {
+        const views = media
+          .filter(
+            (item) =>
+              item.type === 'reel' &&
+              item.variantTag !== 'Пробний' &&
+              smmDateInRange(item.publishedAt, bucket),
+          )
+          .map((item) => item.views)
+
+        return {
+          ...weekPoint(bucket, index),
+          // Тиждень без рілз — розрив на графіку, а не 0.
+          value: views.length ? Math.round(averageNumbers(views) || 0) : null,
+        }
+      }),
     },
   ]
 }
 
-function buildLiveMonthlyBreakdown(media, accountInsights, followActions, monthKey) {
-  return Array.from({ length: 6 }, (_, index) => shiftSmmMonth(monthKey, index - 5)).map(
-    (key) => {
-      const range = smmMonthRange(key)
-      const monthMedia = media.filter((item) => smmDateInRange(item.publishedAt, range))
-      const metric = smmFollowMetric(followActions, `month:${key}`)
+function buildLiveContentByType(media) {
+  const realMedia = media.filter((item) => item.variantTag !== 'Пробний')
+  const byType = (type) => realMedia.filter((item) => item.type === type)
+  const reels = byType('reel')
+  const carousels = byType('carousel')
+  const statics = byType('static')
+  const averageOf = (items, field) =>
+    items.length ? Math.round(averageNumbers(items.map((item) => item[field])) || 0) : null
 
-      return {
-        month: smmShortMonthLabel(key),
-        posts: monthMedia.length,
-        netFollowers: Number.isFinite(metric?.netFollowers)
-          ? Math.round(metric.netFollowers)
-          : hasInsightValues(accountInsights, ['follower_count'], range)
-            ? Math.round(sumInsightValues(accountInsights, ['follower_count'], range))
-            : null,
-        newFollowers: Number.isFinite(metric?.newFollowers) ? Math.round(metric.newFollowers) : null,
-        unfollows: Number.isFinite(metric?.unfollows) ? Math.round(metric.unfollows) : null,
-        er: aggregateSmmErByFollowers(monthMedia),
-      }
+  return {
+    reel: { count: reels.length, avgViews: averageOf(reels, 'views') },
+    carousel: { count: carousels.length, avgReach: averageOf(carousels, 'reach') },
+    static: { count: statics.length, avgReach: averageOf(statics, 'reach') },
+    trialReels: {
+      count: media.filter((item) => item.variantTag === 'Пробний').length,
     },
-  )
-}
-
-function buildLiveContentTypeBreakdown(media) {
-  const order = ['reel', 'carousel', 'static', 'story']
-  const labels = {
-    reel: 'Reels',
-    carousel: 'Carousel',
-    static: 'Static',
-    story: 'Stories',
   }
-  const notes = {
-    reel: 'Відео / Reels із Meta insights',
-    carousel: 'Каруселі з Instagram media',
-    static: 'Feed posts без відео',
-    story: 'Stories, якщо Meta повернула їх у media',
-  }
-
-  const buildRow = (format, items, note) => {
-    if (!items.length) return null
-
-    return {
-      format,
-      posts: items.length,
-      avgViews: Math.round(averageNumbers(items.map((item) => item.views)) || 0),
-      er: aggregateSmmErByFollowers(items),
-      note,
-    }
-  }
-
-  return order
-    .flatMap((type) => {
-      const items = media.filter((item) => item.type === type)
-      if (type !== 'reel') return [buildRow(labels[type], items, notes[type])]
-
-      const realReels = items.filter((item) => item.variantTag !== 'Пробний')
-      const trialReels = items.filter((item) => item.variantTag === 'Пробний')
-      return [
-        buildRow(labels.reel, realReels, notes.reel),
-        buildRow(
-          'Reels (пробні)',
-          trialReels,
-          'Пробні рілз — не враховуються в середніх переглядах і ER вище',
-        ),
-      ]
-    })
-    .filter(Boolean)
 }
 
 async function resolveSmmFollowersByMonth(months, profile) {
@@ -5169,29 +5054,18 @@ async function resolveSmmPostOverrides() {
 }
 
 function enrichSmmMedia(media, followersByMonth = new Map(), postOverrides = new Map()) {
-  return media.map((post) => {
-    const followersSnapshot = followersByMonth.get(post.publishedAt.slice(0, 7)) ?? null
-
-    return {
-      ...post,
-      variantTag: resolveSmmVariantTag(post, postOverrides),
-      variantOverride: postOverrides.get(post.id) || null,
-      followersSnapshot,
-      // ER (за підписниками) = взаємодії (включно з новими підписками) / підписники на початок місяця поста.
-      er: followersSnapshot
-        ? roundSmmDecimal((post.engagement.totalWithFollows / followersSnapshot) * 100)
-        : null,
-    }
-  })
+  return media.map((post) => ({
+    ...post,
+    variantTag: resolveSmmVariantTag(post, postOverrides),
+    variantOverride: postOverrides.get(post.id) || null,
+    followersSnapshot: followersByMonth.get(post.publishedAt.slice(0, 7)) ?? null,
+  }))
 }
 
-function tagLiveSmmPosts(media, followersByMonth, postOverrides) {
-  const posts = enrichSmmMedia(media, followersByMonth, postOverrides).map((post) => ({
-    ...post,
-    tag: null,
-  }))
+function tagLiveSmmPosts(media) {
+  const posts = media.map((post) => ({ ...post, tag: null }))
   const ranked = posts
-    .filter((post) => post.views > 0)
+    .filter((post) => post.views > 0 && post.variantTag !== 'Пробний')
     .sort((left, right) => right.views - left.views)
   const best = ranked[0]
   const weakest = ranked.length > 1 ? ranked[ranked.length - 1] : null
@@ -5218,55 +5092,22 @@ function resolveSmmVariantTag(post, postOverrides) {
   return post.type === 'reel' && post.sharedToFeed === false ? 'Пробний' : null
 }
 
-function liveSmmStatus(stats, goalProgress) {
-  if (!stats.posts) {
-    return {
-      tone: 'neutral',
-      title: 'Ще немає даних за цей місяць',
-      description: 'Публікацій поки не було. Показники зʼявляться після першого поста.',
-    }
-  }
-
-  const erKnown = Number.isFinite(stats.er)
-
-  if (goalProgress >= 85 && erKnown && stats.er >= SMM_ER_GREEN_THRESHOLD) {
-    return {
-      tone: 'green',
-      title: 'Є що подивитись',
-      description: 'Рілз тримають темп до місячної цілі, а ER у робочому діапазоні.',
-    }
-  }
-
-  if (goalProgress < 50 || (erKnown && stats.er < SMM_ER_YELLOW_THRESHOLD)) {
-    return {
-      tone: 'red',
-      title: 'Потрібна увага',
-      description: 'Ключові SMM метрики нижче темпу, варто переглянути форматний мікс.',
-    }
-  }
-
-  return {
-    tone: 'yellow',
-    title: 'Все ок',
-    description: 'Дані стабільні, але частина KPI ще не дотягує до місячного темпу.',
-  }
-}
-
+// Пороги від цілі переглядів (16 000): ≥ цілі — Goal met, ≥ 67% — Below goal X%, далі — Far below goal.
 function getSmmViewsBenchmark(views) {
   if (views >= SMM_POST_REEL_VIEW_TARGET) {
-    return { status: 'green', label: 'Ціль виконано' }
+    return { status: 'green', label: 'Goal met' }
   }
 
   if (views >= SMM_POST_REEL_VIEW_TARGET * 0.67) {
     const shortfallPercent = Math.round((1 - views / SMM_POST_REEL_VIEW_TARGET) * 100)
     return {
       status: 'yellow',
-      label: `Недобрали ${shortfallPercent}%`,
+      label: `Below goal ${shortfallPercent}%`,
       shortfallPercent,
     }
   }
 
-  return { status: 'red', label: 'Суттєво нижче цілі' }
+  return { status: 'red', label: 'Far below goal' }
 }
 
 function firstInsightNumber(insights, names) {
@@ -5323,18 +5164,6 @@ function smmInsightDateInRange(item, range) {
   date.setUTCDate(date.getUTCDate() - 1)
 
   return smmDateInRange(`${formatIsoDate(date)}T12:00:00`, range)
-}
-
-function aggregateSmmErByFollowers(media) {
-  // Середнє ER по постах, а не сумарний engagement/followers — інакше показник
-  // зростає з кількістю постів у групі замість того, щоб відображати типовий ER поста.
-  const perPostEr = media
-    .filter((item) => item.variantTag !== 'Пробний')
-    .map((item) => item.er)
-    .filter((value) => Number.isFinite(value))
-
-  if (!perPostEr.length) return null
-  return roundSmmDecimal(perPostEr.reduce((sum, value) => sum + value, 0) / perPostEr.length)
 }
 
 function smmMonthKey(value) {
@@ -5494,16 +5323,18 @@ function smmInsightRangeChunks(range) {
   return chunks
 }
 
-function smmWeekRangeLabel(range) {
-  return `${smmShortDateLabel(range.from)} - ${smmShortDateLabel(range.to)}`
-}
+// «15–21 гру» або «29 гру – 04 січ», якщо тиждень переходить через місяць.
+function smmWeekRangeShortLabel(range) {
+  const from = new Date(isoDateBoundary(range.from))
+  const to = new Date(isoDateBoundary(range.to))
+  if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime())) return ''
 
-function smmWeekTooltipLabel(range) {
-  return smmWeekRangeLabel(range)
-}
+  if (from.getUTCMonth() === to.getUTCMonth()) {
+    const month = to.toLocaleDateString('uk-UA', { month: 'short', timeZone: 'UTC' })
+    return `${from.getUTCDate()}–${to.getUTCDate()} ${month}`
+  }
 
-function smmWeekAxisLabel(range) {
-  return smmShortDateLabel(range.from)
+  return `${smmShortDateLabel(range.from)} – ${smmShortDateLabel(range.to)}`
 }
 
 function smmShortDateLabel(value) {
@@ -5527,10 +5358,6 @@ function smmMonthLabel(monthKey) {
   const [year, month] = monthKey.split('-')
   const monthName = MONTHS[Number(month) - 1]?.split(' ')[0] || monthKey
   return `${monthName} ${year}`
-}
-
-function smmShortMonthLabel(monthKey) {
-  return smmMonthLabel(monthKey).split(' ')[0]
 }
 
 function smmUnixTime(value) {
@@ -5598,20 +5425,6 @@ function roundSmmDecimal(value) {
   const number = Number(value || 0)
   if (!Number.isFinite(number)) return 0
   return Math.round(number * 10) / 10
-}
-
-function formatSmmNumber(value) {
-  return new Intl.NumberFormat('uk-UA', { maximumFractionDigits: 0 }).format(value || 0)
-}
-
-function formatSmmDecimal(value) {
-  return new Intl.NumberFormat('uk-UA', { maximumFractionDigits: 1 }).format(value || 0)
-}
-
-function formatSmmSigned(value) {
-  if (value === null || value === undefined) return '—'
-  const number = Number(value || 0)
-  return `${number > 0 ? '+' : ''}${formatSmmNumber(number)}`
 }
 
 async function listEventReports() {
@@ -5720,6 +5533,151 @@ async function saveSmmNotes(month, conclusions, userId) {
   const payload = { month, conclusions: normalizedConclusions, updatedAt: new Date().toISOString() }
   await writeLocalSmmNotes(month, payload)
   return payload
+}
+
+const SMM_CONCLUSION_KINDS = ['insight', 'risk', 'recommendation']
+const SMM_CONCLUSION_SOURCES = ['ai', 'edited', 'manual']
+const SMM_CONTENT_NOTE_DEFAULT_CATEGORIES = ['Колаби', 'Івенти', 'Рубрики / інше']
+
+function normalizeSmmConclusionItems(items) {
+  if (!Array.isArray(items)) return []
+
+  return items
+    .map((item) => ({
+      kind: SMM_CONCLUSION_KINDS.includes(item?.kind) ? item.kind : 'insight',
+      text: textValue(item?.text),
+      source: SMM_CONCLUSION_SOURCES.includes(item?.source) ? item.source : 'manual',
+    }))
+    .filter((item) => item.text)
+    .slice(0, 20)
+}
+
+// Пункти, які людина написала чи змінила. Старі «Мої висновки» (рядки) теж рахуються як ручні.
+function smmNotesUserItems(notes) {
+  if (Array.isArray(notes?.items)) {
+    return notes.items.filter((item) => item?.source && item.source !== 'ai')
+  }
+
+  return (notes?.conclusions || [])
+    .map((text) => textValue(text))
+    .filter(Boolean)
+    .map((text) => ({ kind: 'insight', text, source: 'manual' }))
+}
+
+function smmNotesResponse(month, notes) {
+  return {
+    month,
+    conclusions: notes?.conclusions || [],
+    items: Array.isArray(notes?.items) ? notes.items : null,
+    legacyItems: Array.isArray(notes?.items) ? [] : smmNotesUserItems(notes),
+    aiGeneratedAt: notes?.aiGeneratedAt || null,
+    updatedAt: notes?.updatedAt || '',
+  }
+}
+
+async function saveSmmConclusionItems(month, items, { aiGeneratedAt = null, userId = null } = {}) {
+  const normalizedItems = normalizeSmmConclusionItems(items)
+
+  if (isDatabaseConfigured()) {
+    try {
+      return await saveStoredSmmConclusionItems(month, normalizedItems, { aiGeneratedAt, userId })
+    } catch (error) {
+      if (!shouldUseLocalLinkedInReportFallback(error)) throw error
+    }
+  }
+
+  const current = (await readLocalSmmNotes(month)) || { month, conclusions: [] }
+  const payload = {
+    ...current,
+    month,
+    items: normalizedItems,
+    aiGeneratedAt: aiGeneratedAt || current.aiGeneratedAt || null,
+    updatedAt: new Date().toISOString(),
+  }
+  await writeLocalSmmNotes(month, payload)
+  return payload
+}
+
+function normalizeSmmContentNoteBlocks(blocks) {
+  if (!Array.isArray(blocks)) return null
+
+  const seen = new Set()
+  return blocks
+    .map((block) => ({
+      category: textValue(block?.category).slice(0, 80),
+      items: (Array.isArray(block?.items) ? block.items : [])
+        .map((item) => textValue(item).slice(0, 500))
+        .filter(Boolean)
+        .slice(0, 50),
+    }))
+    .filter((block) => {
+      const key = block.category.toLowerCase()
+      if (!block.category || seen.has(key)) return false
+      seen.add(key)
+      return true
+    })
+    .slice(0, 20)
+}
+
+function withDefaultSmmContentCategories(blocks) {
+  const result = [...blocks]
+  for (const category of SMM_CONTENT_NOTE_DEFAULT_CATEGORIES) {
+    if (!result.some((block) => block.category === category)) {
+      result.push({ category, position: result.length, items: [], updatedAt: null, updatedByName: '' })
+    }
+  }
+  return result
+}
+
+async function getSmmContentNotes(month) {
+  if (isDatabaseConfigured()) {
+    try {
+      return (await listStoredSmmContentNotes(month)) || []
+    } catch (error) {
+      if (!shouldUseLocalLinkedInReportFallback(error)) throw error
+    }
+  }
+
+  const all = await readJsonFileObject(SMM_CONTENT_NOTES_FILE)
+  return Array.isArray(all[month]) ? all[month] : []
+}
+
+async function saveSmmContentNotes(month, blocks, userId) {
+  if (isDatabaseConfigured()) {
+    try {
+      return await replaceStoredSmmContentNotes(month, blocks, userId)
+    } catch (error) {
+      if (!shouldUseLocalLinkedInReportFallback(error)) throw error
+    }
+  }
+
+  const all = await readJsonFileObject(SMM_CONTENT_NOTES_FILE)
+  const previous = new Map((all[month] || []).map((block) => [block.category, block]))
+  const now = new Date().toISOString()
+  all[month] = blocks.map((block, position) => {
+    const before = previous.get(block.category)
+    const changed = !before || JSON.stringify(before.items) !== JSON.stringify(block.items)
+    return {
+      category: block.category,
+      position,
+      items: block.items,
+      updatedAt: changed ? now : before.updatedAt,
+      updatedByName: changed ? '' : before.updatedByName || '',
+    }
+  })
+  await mkdir(path.dirname(SMM_CONTENT_NOTES_FILE), { recursive: true })
+  await writeFile(SMM_CONTENT_NOTES_FILE, JSON.stringify(all, null, 2), 'utf8')
+  return all[month]
+}
+
+async function readJsonFileObject(file) {
+  try {
+    const parsed = JSON.parse(await readFile(file, 'utf8'))
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {}
+  } catch (error) {
+    if (error.code === 'ENOENT') return {}
+    throw error
+  }
 }
 
 async function readAllLocalSmmNotes() {
@@ -6723,11 +6681,15 @@ async function generateSmmInsightsAi({ month, data }) {
 }
 
 function smmInsightsSystemPrompt() {
+  const target = new Intl.NumberFormat('uk-UA').format(SMM_REEL_VIEW_TARGET)
+
   return [
-    'Ти — аналітичний асистент дешборду соціальних мереж. На основі структурованих даних про перформанс Instagram за місяць (KPI, тренди, розбивка по форматах контенту, топ/гірші пости) згенеруй короткий висновок українською для голови PR, який хоче за хвилину зрозуміти стан справ.',
+    'Ти — аналітичний асистент дешборду соціальних мереж. На основі структурованих даних про перформанс Instagram за місяць (KPI, тренди, кількість постів по форматах, топ/гірші пости) згенеруй короткі висновки українською для голови PR, який хоче за хвилину зрозуміти стан справ.',
+    `Головні метрики: нові підписники (net, new, unfollows; нові підписники з конкретних постів) і середні перегляди Reels відносно цілі ${target} переглядів. Оцінюй усе через них: які формати й пости приводять підписників і наближають до цілі.`,
+    'Не згадуй ER, ERR чи engagement rate взагалі. Пробні (trial) Reels не входять у середні — не роби висновків про акаунт на їх основі.',
     'Поверни ТІЛЬКИ JSON без жодного тексту навколо, markdown чи code fence.',
     'Схема відповіді: { "leadParagraph": string, "insights": [{ "kind": "insight"|"recommendation"|"risk", "text": string }] }',
-    'Дай 4-6 пунктів insights, mix категорій залежно від того, що справді видно в даних.',
+    'Дай 4-6 пунктів insights, mix категорій залежно від того, що справді видно в даних. Кожен пункт — одне-два речення.',
     'Не вигадуй фактів, яких немає у вхідних даних. Не використовуй категорію "risk", якщо в даних немає підстав для тривоги.',
     'Пиши стисло, business-facing, без загальних порад без опори на дані.',
   ].join('\n')
@@ -7097,32 +7059,53 @@ app.get('/api/smm/notes', asyncHandler(async (request, response) => {
     throw createHttpError(400, 'Передайте month у форматі YYYY-MM.')
   }
 
-  const notes = await getSmmNotes(month)
-  response.json({
-    month,
-    conclusions: notes?.conclusions || [],
-    updatedAt: notes?.updatedAt || '',
-  })
+  response.json(smmNotesResponse(month, await getSmmNotes(month)))
 }))
 
+// items — фінальна версія висновків місяця; conclusions — старий формат «Мої висновки» (рядки).
 app.patch('/api/smm/notes', requireAuth, asyncHandler(async (request, response) => {
   const month = textValue(request.body?.month)
+  const hasItems = Array.isArray(request.body?.items)
   const hasConclusions = Array.isArray(request.body?.conclusions)
 
   if (!month) {
     throw createHttpError(400, 'Передайте month у форматі YYYY-MM.')
   }
 
-  if (!hasConclusions) {
-    throw createHttpError(400, 'Передайте conclusions як масив.')
+  if (!hasItems && !hasConclusions) {
+    throw createHttpError(400, 'Передайте items (або conclusions) як масив.')
   }
 
-  const saved = await saveSmmNotes(month, request.body.conclusions, request.user?.id)
-  response.json({
-    month,
-    conclusions: saved?.conclusions || [],
-    updatedAt: saved?.updatedAt || '',
-  })
+  const saved = hasItems
+    ? await saveSmmConclusionItems(month, request.body.items, { userId: request.user?.id })
+    : await saveSmmNotes(month, request.body.conclusions, request.user?.id)
+  response.json(smmNotesResponse(month, saved))
+}))
+
+app.get('/api/smm/content-notes', asyncHandler(async (request, response) => {
+  const month = smmMonthKey(request.query.month)
+
+  if (!month) {
+    throw createHttpError(400, 'Передайте month у форматі YYYY-MM.')
+  }
+
+  response.json({ month, blocks: withDefaultSmmContentCategories(await getSmmContentNotes(month)) })
+}))
+
+app.put('/api/smm/content-notes', requireAuth, asyncHandler(async (request, response) => {
+  const month = smmMonthKey(request.body?.month)
+  const blocks = normalizeSmmContentNoteBlocks(request.body?.blocks)
+
+  if (!month) {
+    throw createHttpError(400, 'Передайте month у форматі YYYY-MM.')
+  }
+
+  if (!blocks) {
+    throw createHttpError(400, 'Передайте blocks як масив { category, items }.')
+  }
+
+  const saved = await saveSmmContentNotes(month, blocks, request.user?.id)
+  response.json({ month, blocks: saved })
 }))
 
 app.get('/api/smm/followers', asyncHandler(async (request, response) => {
@@ -7196,9 +7179,13 @@ app.patch('/api/smm/post-overrides', requireAuth, asyncHandler(async (request, r
   response.json({ postId, override: saved?.override ?? null, updatedAt: saved?.updatedAt || '' })
 }))
 
-app.post('/api/smm/insights/generate', asyncHandler(async (request, response) => {
+// Генерує висновки й одразу зберігає їх як фінальну версію місяця.
+// Якщо в місяці є відредаговані/ручні пункти — без replaceEdited повертає 409 і нічого не чіпає.
+// Перша генерація для місяця зі старими «Моїми висновками» додає їх у кінець як ручні пункти.
+app.post('/api/smm/insights/generate', requireAuth, asyncHandler(async (request, response) => {
   const month = textValue(request.body?.month)
   const data = request.body?.data
+  const replaceEdited = request.body?.replaceEdited === true
 
   if (!month) {
     throw createHttpError(400, 'Передайте month у форматі YYYY-MM.')
@@ -7208,16 +7195,36 @@ app.post('/api/smm/insights/generate', asyncHandler(async (request, response) =>
     throw createHttpError(400, 'Передайте агреговані SMM дані в полі data.')
   }
 
+  const notes = await getSmmNotes(month)
+  const hasSavedItems = Array.isArray(notes?.items)
+  const userItems = smmNotesUserItems(notes)
+
+  if (hasSavedItems && userItems.length && !replaceEdited) {
+    response.status(409).json({
+      code: 'edited_items_exist',
+      message: 'У висновках є відредаговані пункти. Підтвердіть заміну.',
+      details: { editedCount: userItems.length },
+    })
+    return
+  }
+
   const generated = await generateSmmInsightsAi({ month, data })
+  const generatedAt = new Date().toISOString()
+  const aiItems = generated.insights.map((item) => ({ ...item, source: 'ai' }))
+  const items = hasSavedItems ? aiItems : [...aiItems, ...userItems]
+  const saved = await saveSmmConclusionItems(month, items, {
+    aiGeneratedAt: generatedAt,
+    userId: request.user?.id,
+  })
   const payload = {
     ...generated,
     month,
-    generatedAt: new Date().toISOString(),
+    generatedAt,
     source: 'openrouter',
   }
 
   smmInsightsCache.set(month, payload)
-  response.json(payload)
+  response.json(smmNotesResponse(month, saved))
 }))
 
 app.get('/api/linkedin-report', asyncHandler(async (_request, response) => {

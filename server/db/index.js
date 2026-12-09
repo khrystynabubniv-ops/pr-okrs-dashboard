@@ -18,6 +18,7 @@ export const BACKUP_TABLES = [
   'promo_creative_comments',
   'promo_vacancy_applies',
   'integration_sync_runs',
+  'smm_content_notes',
 ]
 
 export function isDatabaseConfigured() {
@@ -756,6 +757,29 @@ export async function saveStoredSmmNotes(month, conclusions, userId = null) {
   return mapSmmNotesDataRow(result.rows[0])
 }
 
+// Фінальна версія висновків місяця: [{ kind, text, source: 'ai'|'edited'|'manual' }].
+// aiGeneratedAt оновлюється тільки при (пере)генерації, інакше лишається як було.
+export async function saveStoredSmmConclusionItems(month, items, { aiGeneratedAt = null, userId = null } = {}) {
+  await ensureSmmNotesTable()
+
+  const result = await query(
+    `
+      insert into smm_notes_data (month, items, ai_generated_at, updated_by)
+      values ($1, $2, $3, $4)
+      on conflict (month)
+      do update set
+        items = excluded.items,
+        ai_generated_at = coalesce(excluded.ai_generated_at, smm_notes_data.ai_generated_at),
+        updated_by = excluded.updated_by,
+        updated_at = now()
+      returning *
+    `,
+    [month, JSON.stringify(Array.isArray(items) ? items : []), aiGeneratedAt, userId],
+  )
+
+  return mapSmmNotesDataRow(result.rows[0])
+}
+
 async function ensureSmmNotesTable() {
   if (smmNotesTableReady) return
 
@@ -768,6 +792,8 @@ async function ensureSmmNotesTable() {
       updated_at timestamptz not null default now()
     )
   `)
+  await query('alter table smm_notes_data add column if not exists items jsonb')
+  await query('alter table smm_notes_data add column if not exists ai_generated_at timestamptz')
   smmNotesTableReady = true
 }
 
@@ -775,7 +801,82 @@ function mapSmmNotesDataRow(row) {
   return {
     month: row.month,
     conclusions: Array.isArray(row.conclusions) ? row.conclusions : [],
+    items: Array.isArray(row.items) ? row.items : null,
+    aiGeneratedAt: row.ai_generated_at || null,
     updatedAt: row.updated_at,
+  }
+}
+
+export async function listStoredSmmContentNotes(month) {
+  if (!isDatabaseConfigured()) return null
+
+  const result = await query(
+    `
+      select n.*, u.name as updated_by_name
+      from smm_content_notes n
+      left join app_users u on u.id = n.updated_by
+      where n.month = $1
+      order by n.position asc, n.category asc
+    `,
+    [month],
+  )
+
+  return result.rows.map(mapSmmContentNoteRow)
+}
+
+// Замінює всі блоки місяця одним викликом: порядок = position, видалені блоки зникають.
+// updated_at змінюється тільки в блоків, чий вміст або позиція реально змінились.
+export async function replaceStoredSmmContentNotes(month, blocks, userId = null) {
+  return transaction(async (client) => {
+    const categories = blocks.map((block) => block.category)
+    await client.query(
+      'delete from smm_content_notes where month = $1 and not (category = any($2::text[]))',
+      [month, categories],
+    )
+
+    for (const [position, block] of blocks.entries()) {
+      await client.query(
+        `
+          insert into smm_content_notes (month, category, position, items, updated_by)
+          values ($1, $2, $3, $4, $5)
+          on conflict (month, category)
+          do update set
+            position = excluded.position,
+            items = excluded.items,
+            updated_by = case
+              when smm_content_notes.items is distinct from excluded.items then excluded.updated_by
+              else smm_content_notes.updated_by
+            end,
+            updated_at = case
+              when smm_content_notes.items is distinct from excluded.items then now()
+              else smm_content_notes.updated_at
+            end
+        `,
+        [month, block.category, position, JSON.stringify(block.items), userId],
+      )
+    }
+
+    const result = await client.query(
+      `
+        select n.*, u.name as updated_by_name
+        from smm_content_notes n
+        left join app_users u on u.id = n.updated_by
+        where n.month = $1
+        order by n.position asc, n.category asc
+      `,
+      [month],
+    )
+    return result.rows.map(mapSmmContentNoteRow)
+  })
+}
+
+function mapSmmContentNoteRow(row) {
+  return {
+    category: row.category,
+    position: Number(row.position) || 0,
+    items: Array.isArray(row.items) ? row.items : [],
+    updatedAt: row.updated_at,
+    updatedByName: row.updated_by_name || '',
   }
 }
 
