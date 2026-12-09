@@ -45,7 +45,9 @@ export function registerSmmLinkedInRoutes(app, { asyncHandler, createHttpError, 
         const data = await client.syncMonth(config, monthKey, { hasImage: store.hasImage })
         await store.saveMonth(data)
         lastErrors.delete(monthKey)
+        console.info(`[smm-linkedin] ${monthKey} synced: ${data.posts.length} posts, unavailable: ${Object.keys(data.unavailable).join(', ') || 'none'}`)
       } catch (error) {
+        console.error(`[smm-linkedin] ${monthKey} sync failed: ${error.linkedinStatus || ''} ${error.linkedinMessage || error.message}`)
         lastErrors.set(monthKey, { message: error.message, at: Date.now() })
         throw error
       } finally {

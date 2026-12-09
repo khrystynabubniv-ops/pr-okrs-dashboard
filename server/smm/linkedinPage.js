@@ -365,6 +365,7 @@ export function createLinkedInPageClient({ createHttpError, fetchImpl = fetch })
         return await load()
       } catch (error) {
         if (isFatalLinkedInError(error)) throw error
+        console.warn(`[smm-linkedin] ${monthKey} ${field}: ${error.linkedinStatus || ''} ${error.linkedinMessage || error.message}`)
         unavailable[field] = error.message || 'LinkedIn не віддав це поле.'
         return fallback
       }
