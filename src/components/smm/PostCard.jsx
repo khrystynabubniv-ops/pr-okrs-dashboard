@@ -14,6 +14,9 @@ export function PostCard({ post, goalViews, onVariantChange }) {
   const isReel = post.type === 'reel'
   const mainValue = isReel ? post.views : post.reach || post.views
   const engagement = post.engagement || {}
+  const missing = new Set(post.missingMetrics || [])
+  const shown = (key) => !missing.has(key)
+  const mainKey = isReel ? 'views' : missing.has('reach') ? 'views' : 'reach'
   const hasComments = Number(engagement.comments) > 0
   const interactions =
     Number(engagement.likes || 0) +
@@ -87,55 +90,69 @@ export function PostCard({ post, goalViews, onVariantChange }) {
           </span>
         </div>
 
-        <div>
-          <p className="sm-num text-[28px] leading-none">{formatOptional(mainValue)}</p>
-          <p className="mt-1 text-xs text-muted">{isReel ? 'views' : 'reach'}</p>
-        </div>
-
-        <div className="sm-stat sm-stat-soft flex items-center justify-between gap-3">
-          <div className="min-w-0">
-            <p className="sm-label">Interactions</p>
-            <p className="mt-0.5 text-xs text-muted">
-              Likes + Shares + Saves{hasComments ? ' + Comments' : ''}
-            </p>
+        {shown(mainKey) ? (
+          <div>
+            <p className="sm-num text-[28px] leading-none">{formatOptional(mainValue)}</p>
+            <p className="mt-1 text-xs text-muted">{isReel ? 'views' : 'reach'}</p>
           </div>
-          <p className="sm-num text-lg">{formatNumber(interactions)}</p>
-        </div>
+        ) : null}
+
+        {shown('shares') && shown('saves') ? (
+          <div className="sm-stat sm-stat-soft flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p className="sm-label">Interactions</p>
+              <p className="mt-0.5 text-xs text-muted">
+                Likes + Shares + Saves{hasComments ? ' + Comments' : ''}
+              </p>
+            </div>
+            <p className="sm-num text-lg">{formatNumber(interactions)}</p>
+          </div>
+        ) : null}
 
         <div className="grid grid-cols-2 gap-2">
-          <Stat label="Likes" value={formatOptional(engagement.likes)} />
-          <Stat
-            label="New followers"
-            accent
-            value={
-              post.newFollowers === null || post.newFollowers === undefined
-                ? '—'
-                : `+${formatNumber(post.newFollowers)}`
-            }
-            help={
-              post.newFollowers === null || post.newFollowers === undefined
-                ? post.newFollowersUnavailableReason || 'Meta не повернула follows для цього поста.'
-                : ''
-            }
-          />
-          <Stat label="Shares" value={formatOptional(engagement.shares)} />
-          <Stat label="Saves" value={formatOptional(engagement.saves)} />
-          <Stat label="Reach" value={formatOptional(post.reach)} />
-          {isReel ? (
+          {shown('likes') ? <Stat label="Likes" value={formatOptional(engagement.likes)} /> : null}
+          {shown('newFollowers') ? (
+            <Stat
+              label="New followers"
+              accent
+              value={
+                post.newFollowers === null || post.newFollowers === undefined
+                  ? '—'
+                  : `+${formatNumber(post.newFollowers)}`
+              }
+              help={
+                post.newFollowers === null || post.newFollowers === undefined
+                  ? post.newFollowersUnavailableReason || 'Meta не повернула follows для цього поста.'
+                  : ''
+              }
+            />
+          ) : null}
+          {shown('shares') ? <Stat label="Shares" value={formatOptional(engagement.shares)} /> : null}
+          {shown('saves') ? <Stat label="Saves" value={formatOptional(engagement.saves)} /> : null}
+          {shown('reach') ? <Stat label="Reach" value={formatOptional(post.reach)} /> : null}
+          {isReel && shown('avgWatchTime') ? (
             <Stat
               label="Avg watch time"
               value={post.avgWatchTimeSeconds ? `${formatDecimal(post.avgWatchTimeSeconds)} c` : '—'}
             />
-          ) : (
+          ) : null}
+          {(!isReel || !shown('avgWatchTime')) && shown('comments') ? (
             <Stat label="Comments" value={formatOptional(engagement.comments)} />
-          )}
-          {isReel && goalViews ? (
+          ) : null}
+          {isReel && goalViews && shown('views') ? (
             <div className="sm-stat sm-stat-accent col-span-2 flex items-center justify-between">
               <p className="sm-label">Goal views</p>
               <p className="sm-num text-[15px]">{formatNumber(goalViews)}</p>
             </div>
           ) : null}
         </div>
+
+        {missing.size ? (
+          <p className="m-0 mt-auto text-xs leading-relaxed text-muted">
+            Це колаборація: решту статистики Meta віддає тільки автору поста
+            {post.collabOwner && post.collabOwner !== 'collab' ? ` (@${post.collabOwner})` : ''}.
+          </p>
+        ) : null}
       </div>
     </>
   )

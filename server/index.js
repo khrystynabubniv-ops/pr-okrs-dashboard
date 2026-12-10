@@ -4971,6 +4971,10 @@ function normalizeInstagramMedia(rawMedia = {}, insights = {}, profile = {}) {
     permalink: textValue(rawMedia.permalink),
     // Колаб: пост іншого акаунта, де ми співавтор (з /collaborative_media).
     collabOwner: textValue(rawMedia.collabOwner),
+    // Для колабів Meta віддає не все: ці поля картка ховає і пояснює примітку.
+    missingMetrics: textValue(rawMedia.collabOwner)
+      ? collabMissingMetrics(rawMedia, insights, type)
+      : [],
     // Instagram Trial Reels: поки рілз не "розшарений" у стрічку/грід підписників,
     // Meta повертає is_shared_to_feed=false. Це і є пробний рілз.
     sharedToFeed: typeof rawMedia.is_shared_to_feed === 'boolean' ? rawMedia.is_shared_to_feed : null,
@@ -5002,6 +5006,31 @@ function normalizeInstagramMedia(rawMedia = {}, insights = {}, profile = {}) {
     benchmark: type === 'reel' ? getSmmViewsBenchmark(post.views) : null,
     followersAtFetch: numberValue(profile.followers_count),
   }
+}
+
+function collabMissingMetrics(rawMedia, insights, type) {
+  const has = (names) => hasInsightValues(insights, names)
+  const missing = []
+  if (!has(['views', 'plays', 'impressions', 'reach'])) missing.push('views')
+  if (!has(['reach'])) missing.push('reach')
+  if (!has(['shares'])) missing.push('shares')
+  if (!has(['saved'])) missing.push('saves')
+  if (!has(['follows'])) missing.push('newFollowers')
+  if (type === 'reel' && !has(['ig_reels_avg_watch_time', 'ig_reels_video_view_total_time'])) {
+    missing.push('avgWatchTime')
+  }
+  if (rawMedia.like_count === undefined && !has(['likes'])) missing.push('likes')
+  if (rawMedia.comments_count === undefined && !has(['comments'])) missing.push('comments')
+  return missing
+}
+
+// Колаби, зафіксовані до появи missingMetrics: без статистики Meta views і reach нульові.
+function resolveMissingMetrics(post) {
+  if (!post.collabOwner) return []
+  if (Array.isArray(post.missingMetrics)) return post.missingMetrics
+  return post.views > 0 || post.reach > 0
+    ? []
+    : ['views', 'reach', 'shares', 'saves', 'newFollowers', 'avgWatchTime']
 }
 
 function normalizeInstagramMediaType(rawMedia = {}) {
@@ -5243,7 +5272,15 @@ function enrichSmmMedia(media, followersByMonth = new Map(), postOverrides = new
 }
 
 function tagLiveSmmPosts(media) {
-  const posts = media.map((post) => ({ ...post, tag: null }))
+  const posts = media.map((post) => {
+    const missingMetrics = resolveMissingMetrics(post)
+    return {
+      ...post,
+      tag: null,
+      missingMetrics,
+      benchmark: missingMetrics.includes('views') ? null : post.benchmark,
+    }
+  })
   const ranked = posts
     .filter((post) => post.views > 0 && post.variantTag !== 'Пробний')
     .sort((left, right) => right.views - left.views)
