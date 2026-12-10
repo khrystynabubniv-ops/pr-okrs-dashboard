@@ -11,6 +11,7 @@ import {
 export function PostCard({ post, goalViews, onVariantChange }) {
   const [savingVariant, setSavingVariant] = useState(false)
   const isTrial = post.variantTag === 'Пробний'
+  const canToggleTrial = isTrial || (post.type === 'reel' && !post.collabOwner)
   const isReel = post.type === 'reel'
   const mainValue = isReel ? post.views : post.reach || post.views
   const engagement = post.engagement || {}
@@ -46,17 +47,20 @@ export function PostCard({ post, goalViews, onVariantChange }) {
         ) : (
           <span>Meta не віддала картинку</span>
         )}
-        <button
-          type="button"
-          onClick={handleToggleVariant}
-          disabled={savingVariant}
-          title={isTrial ? 'Прибрати позначку «Пробний»' : 'Позначити як «Пробний»'}
-          aria-label={isTrial ? 'Прибрати позначку «Пробний»' : 'Позначити як «Пробний»'}
-          aria-pressed={isTrial}
-          className={`sm-trial-toggle ${isTrial ? 'is-on' : ''}`}
-        >
-          <FlaskConical className="h-4 w-4" />
-        </button>
+        {/* Пробними бувають тільки власні рілз; на позначеному пості кнопка лишається, щоб зняти позначку. */}
+        {canToggleTrial ? (
+          <button
+            type="button"
+            onClick={handleToggleVariant}
+            disabled={savingVariant}
+            title={isTrial ? 'Прибрати позначку «Пробний»' : 'Позначити як «Пробний»'}
+            aria-label={isTrial ? 'Прибрати позначку «Пробний»' : 'Позначити як «Пробний»'}
+            aria-pressed={isTrial}
+            className={`sm-trial-toggle ${isTrial ? 'is-on' : ''}`}
+          >
+            <FlaskConical className="h-4 w-4" />
+          </button>
+        ) : null}
       </div>
 
       <div className="flex flex-1 flex-col gap-3 p-4">

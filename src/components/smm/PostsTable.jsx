@@ -47,6 +47,7 @@ export function PostsTable({ posts = [], onVariantChange }) {
 function PostsTableRow({ post, onVariantChange }) {
   const [savingVariant, setSavingVariant] = useState(false)
   const isTrial = post.variantTag === 'Пробний'
+  const canToggleTrial = isTrial || (post.type === 'reel' && !post.collabOwner)
   const isReel = post.type === 'reel'
   const engagement = post.engagement || {}
   const interactions =
@@ -106,21 +107,24 @@ function PostsTableRow({ post, onVariantChange }) {
               {post.benchmark.label}
             </span>
           ) : null}
-          <button
-            type="button"
-            onClick={handleToggleVariant}
-            disabled={savingVariant}
-            title={isTrial ? 'Прибрати позначку «Пробний»' : 'Позначити як «Пробний»'}
-            aria-label={isTrial ? 'Прибрати позначку «Пробний»' : 'Позначити як «Пробний»'}
-            aria-pressed={isTrial}
-            className={`inline-grid h-5 w-5 shrink-0 place-items-center rounded-full ring-1 ring-inset transition disabled:opacity-60 ${
-              isTrial
-                ? 'bg-accent text-white ring-accent'
-                : 'text-ink3 ring-line hover:text-accent-d'
-            }`}
-          >
-            <FlaskConical className="h-3 w-3" />
-          </button>
+          {/* Пробними бувають тільки власні рілз; на позначеному пості кнопка лишається, щоб зняти позначку. */}
+          {canToggleTrial ? (
+            <button
+              type="button"
+              onClick={handleToggleVariant}
+              disabled={savingVariant}
+              title={isTrial ? 'Прибрати позначку «Пробний»' : 'Позначити як «Пробний»'}
+              aria-label={isTrial ? 'Прибрати позначку «Пробний»' : 'Позначити як «Пробний»'}
+              aria-pressed={isTrial}
+              className={`inline-grid h-5 w-5 shrink-0 place-items-center rounded-full ring-1 ring-inset transition disabled:opacity-60 ${
+                isTrial
+                  ? 'bg-accent text-white ring-accent'
+                  : 'text-ink3 ring-line hover:text-accent-d'
+              }`}
+            >
+              <FlaskConical className="h-3 w-3" />
+            </button>
+          ) : null}
         </div>
       </td>
       <td className="mono whitespace-nowrap text-right font-semibold text-ink">
