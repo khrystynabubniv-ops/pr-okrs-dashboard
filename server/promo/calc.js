@@ -61,13 +61,72 @@ const AD_MONTH_TAG = /^[a-zа-яіїє]{3,9}\d{2,4}$/i
 
 // `nov26_AI Motion designer_concept1_stat_v1_cv` -> "AI Motion designer".
 // The vacancy is the segment after the month tag; ads that do not follow it return ''.
-export function parseAdVacancy(adName) {
+//
+// December 2026 template: ad `creative-marketing-manager_img_emoji_ua_v1` (vacancy slug, then format),
+// ad set `junior-creative-marketing-manager-poland-december2026` (seniority, vacancy, tests, month).
+// The vacancy comes from the ad's slug; when the ad name is broken (it is not in its ad set name),
+// from the ad set name with the month, test words and seniority stripped.
+export function parseAdVacancy(adName, adsetName = '') {
   const parts = String(adName || '')
     .split('_')
     .map((part) => part.trim())
 
   if (parts.length >= 3 && AD_MONTH_TAG.test(parts[0]) && parts[1]) return parts[1]
-  return ''
+  return parseSlugVacancy(parts, adsetName)
+}
+
+const AD_FORMATS = new Set(['img', 'image', 'static', 'stat', 'story', 'stories', 'reels', 'reel', 'video', 'vid', 'carousel', 'gif'])
+const SENIORITY = new Set(['trainee', 'intern', 'junior', 'middle', 'senior', 'lead', 'head'])
+const ACRONYMS = { ai: 'AI', smm: 'SMM', pr: 'PR', hr: 'HR', qa: 'QA', ui: 'UI', ux: 'UX', ios: 'iOS', crm: 'CRM', seo: 'SEO', ppc: 'PPC', bi: 'BI', ml: 'ML', b2b: 'B2B', '2d': '2D', '3d': '3D' }
+const MONTH_WORD = /^(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\d{0,4}$/
+const YEAR_WORD = /^20\d\d$/
+
+function slugWords(text) {
+  return String(text || '')
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean)
+}
+
+function indexOfWords(haystack, needle) {
+  for (let i = 0; i + needle.length <= haystack.length; i += 1) {
+    if (needle.every((word, j) => haystack[i + j] === word)) return i
+  }
+  return -1
+}
+
+function isTestWord(word) {
+  return GEO_WORDS.has(word) || ['link', 'form', 'lead', 'leads', 'leadform', 'cv', 'no', 'nocv', 'without', 'general', 'broad', 'lookalike', 'lal'].includes(word)
+}
+
+function titleFromWords(words) {
+  return words.map((word) => ACRONYMS[word] || word.charAt(0).toUpperCase() + word.slice(1)).join(' ')
+}
+
+function parseSlugVacancy(parts, adsetName) {
+  if (parts.length < 3 || !AD_FORMATS.has(parts[1].toLowerCase())) return ''
+
+  const adsetWords = slugWords(adsetName)
+  let words = slugWords(parts[0])
+  let at = indexOfWords(adsetWords, words)
+
+  if (at < 0 && adsetWords.length) {
+    // Broken ad name: take the vacancy from the ad set name.
+    const kept = adsetWords.filter((word) => !MONTH_WORD.test(word) && !YEAR_WORD.test(word))
+    let start = 0
+    while (start < kept.length && SENIORITY.has(kept[start])) start += 1
+    let end = start
+    while (end < kept.length && !isTestWord(kept[end])) end += 1
+    if (end > start) {
+      words = kept.slice(start, end)
+      at = indexOfWords(adsetWords, words)
+    }
+  }
+
+  // A one-word first segment (`concept1_stat_v1`) is not a vacancy unless the ad set names it.
+  if (!words.length || (at < 0 && !parts[0].includes('-'))) return ''
+  const level = at > 0 && SENIORITY.has(adsetWords[at - 1]) ? [adsetWords[at - 1]] : []
+  return titleFromWords([...level, ...words])
 }
 
 export function normalizeTypeFilter(value) {
@@ -278,10 +337,22 @@ function platformSources(snapshot) {
   return sources
 }
 
-// A/B tests are encoded in names: `..._cv` / `..._no_cv` (CV required or not) and `..._general` /
-// `..._лукалай(к)` (audience). Looked up in the ad name first, then in the ad set name it ran in.
+// Countries an ad set can target (geo test), as they appear in ad set names.
+const GEO = {
+  poland: 'Польща', polska: 'Польща', pl: '', germany: 'Німеччина', deutschland: 'Німеччина',
+  spain: 'Іспанія', espana: 'Іспанія', portugal: 'Португалія', ukraine: 'Україна', greece: 'Греція',
+  cyprus: 'Кіпр', czech: 'Чехія', czechia: 'Чехія', romania: 'Румунія', bulgaria: 'Болгарія',
+  italy: 'Італія', france: 'Франція', netherlands: 'Нідерланди', uk: '', usa: 'США', georgia: 'Грузія',
+  serbia: 'Сербія', montenegro: 'Чорногорія', lithuania: 'Литва', latvia: 'Латвія', estonia: 'Естонія',
+  slovakia: 'Словаччина', hungary: 'Угорщина', austria: 'Австрія', croatia: 'Хорватія', turkey: 'Туреччина',
+}
+const GEO_WORDS = new Set(Object.keys(GEO).filter((word) => GEO[word]))
+
+// A/B tests are encoded in names: `..._cv` / `..._no_cv` / `nocv` (CV required or not),
+// `..._general` / `..._лукалай(к)` (audience), a country (`-poland-`, geo) and `link` / `form`
+// (where the ad leads). Looked up in the ad name first, then in the ad set name it ran in.
 // Returns '' for a dimension the text does not mention.
-function testTagsFromText(text) {
+function testTagsFromText(text, { geo = false } = {}) {
   const joined = `_${String(text || '')
     .toLowerCase()
     .replace(/[^a-z0-9а-яіїєґ]+/g, '_')}_`
@@ -292,8 +363,10 @@ function testTagsFromText(text) {
     : /_(generals?|broad|генерал[^_]*|широк[^_]*)_/.test(joined)
       ? 'general'
       : ''
+  const country = geo ? joined.split('_').find((word) => GEO_WORDS.has(word)) || '' : ''
+  const destination = /_(lead_?form|instant_?form|form)_/.test(joined) ? 'form' : /_link_/.test(joined) ? 'link' : ''
 
-  return { cv, audience }
+  return { cv, audience, geo: country ? `geo:${country}` : '', destination }
 }
 
 export function parseTestTags(adName, adsetName = '') {
@@ -304,30 +377,42 @@ export function parseTestTags(adName, adsetName = '') {
   const rest = parts.length >= 3 && AD_MONTH_TAG.test(parts[0]) ? parts.slice(2) : parts
 
   const fromAd = testTagsFromText(rest.join('_'))
-  const fromAdset = testTagsFromText(adsetName)
+  // Countries only from the ad set: in ad names `ua` / `pl` are the creative's language.
+  const fromAdset = testTagsFromText(adsetName, { geo: true })
 
-  return { cv: fromAd.cv || fromAdset.cv, audience: fromAd.audience || fromAdset.audience }
+  return {
+    cv: fromAd.cv || fromAdset.cv,
+    audience: fromAd.audience || fromAdset.audience,
+    geo: fromAdset.geo,
+    destination: fromAd.destination || fromAdset.destination,
+  }
 }
 
-const TEST_LABELS = { cv: 'З CV', no_cv: 'Без CV', general: 'General', lookalike: 'Lookalike', other: 'Інше' }
-const TEST_ORDER = ['cv', 'no_cv', 'general', 'lookalike', 'other']
+const TEST_LABELS = {
+  cv: 'З CV',
+  no_cv: 'Без CV',
+  general: 'General',
+  lookalike: 'Lookalike',
+  link: 'Посилання',
+  form: 'Лід-форма',
+  other: 'Інше',
+  ...Object.fromEntries([...GEO_WORDS].map((word) => [`geo:${word}`, GEO[word]])),
+}
+const TEST_ORDER = ['cv', 'no_cv', 'general', 'lookalike', ...[...GEO_WORDS].map((word) => `geo:${word}`), 'link', 'form', 'other']
+const TEST_DIMENSIONS = ['cv', 'audience', 'geo', 'destination']
 
 // Splits the ads of one vacancy into test arms. A dimension is a test only when its values differ
 // between ads (cv vs no_cv, general vs lookalike); otherwise the vacancy stays one group.
 export function splitIntoTests(creatives) {
   const tags = creatives.map((item) => parseTestTags(item.name, item.adsetName))
   const varies = (field) => new Set(tags.map((tag) => tag[field]).filter(Boolean)).size >= 2
-  const useCv = varies('cv')
-  const useAudience = varies('audience')
+  const dimensions = TEST_DIMENSIONS.filter(varies)
 
-  if (!useCv && !useAudience) return [{ key: 'all', label: '', creatives }]
+  if (!dimensions.length) return [{ key: 'all', label: '', creatives }]
 
   const arms = new Map()
   creatives.forEach((item, index) => {
-    const parts = [
-      useCv ? tags[index].cv || 'other' : '',
-      useAudience ? tags[index].audience || 'other' : '',
-    ].filter(Boolean)
+    const parts = dimensions.map((field) => tags[index][field] || 'other')
     const key = parts.join('|')
 
     if (!arms.has(key)) {
@@ -346,10 +431,10 @@ export function splitIntoTests(creatives) {
 }
 
 // Vacancy name of an ad in a vacancy campaign: from the template campaign, else from the ad name.
-function vacancyTitleFor(platform, campaignName, adName, resolvedTitle) {
+function vacancyTitleFor(platform, campaignName, adName, resolvedTitle, adsetName = '') {
   if (isTemplatedVacancy(campaignName)) return resolvedTitle
   // A LinkedIn campaign without the template is usually named after the vacancy itself.
-  return parseAdVacancy(adName) || (platform === 'linkedin' && resolvedTitle) || UNDEFINED_VACANCY
+  return parseAdVacancy(adName, adsetName) || (platform === 'linkedin' && resolvedTitle) || UNDEFINED_VACANCY
 }
 
 // Vacancy campaigns are grouped by (platform, vacancy), because one campaign can hold many vacancies
@@ -379,7 +464,7 @@ function groupPlatformCampaigns({ platform, rows, ads, campaignReach }, typeFilt
     if (typeFilter !== 'all' && resolved.type !== typeFilter) return
 
     const isVacancy = resolved.type === 'vac'
-    const vacancyTitle = isVacancy ? vacancyTitleFor(platform, ad.campaignName, ad.name, resolved.title) : ''
+    const vacancyTitle = isVacancy ? vacancyTitleFor(platform, ad.campaignName, ad.name, resolved.title, ad.adsetName) : ''
     const groupKey = isVacancy ? `vac:${vacancyKey(vacancyTitle)}` : `campaign:${campaignId}`
 
     if (!groups.has(groupKey)) {

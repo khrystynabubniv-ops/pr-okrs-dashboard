@@ -290,18 +290,18 @@ test('with the vacancy filter the weekly chart is split per vacancy', () => {
 })
 
 test('parseTestTags reads cv and audience from the ad name', () => {
-  assert.deepEqual(parseTestTags('nov26_AI Motion designer_concept1_stat_v1_cv'), { cv: 'cv', audience: '' })
-  assert.deepEqual(parseTestTags('nov26_AI Motion designer_concept1_stat_v1_no_cv'), { cv: 'no_cv', audience: '' })
+  assert.deepEqual(parseTestTags('nov26_AI Motion designer_concept1_stat_v1_cv'), { cv: 'cv', audience: '', geo: '', destination: '' })
+  assert.deepEqual(parseTestTags('nov26_AI Motion designer_concept1_stat_v1_no_cv'), { cv: 'no_cv', audience: '', geo: '', destination: '' })
   assert.deepEqual(
     parseTestTags('nov26_Middle/Senior User Acquisition Manager (Google Ads)_concept2_stat_v2_cv_лукалайк'),
-    { cv: 'cv', audience: 'lookalike' },
+    { cv: 'cv', audience: 'lookalike', geo: '', destination: '' },
   )
   assert.deepEqual(
     parseTestTags('nov26_Middle/Senior User Acquisition Manager (Google Ads)_concept2_stat_v1_cv_general'),
-    { cv: 'cv', audience: 'general' },
+    { cv: 'cv', audience: 'general', geo: '', destination: '' },
   )
   // "CV" inside the vacancy name is not a test tag
-  assert.deepEqual(parseTestTags('nov26_CV Reviewer_concept1_stat_v1'), { cv: '', audience: '' })
+  assert.deepEqual(parseTestTags('nov26_CV Reviewer_concept1_stat_v1'), { cv: '', audience: '', geo: '', destination: '' })
 })
 
 test('only dimensions that differ become tests', () => {
@@ -350,15 +350,15 @@ test('labels are calculated inside each test, not across the whole vacancy', () 
 })
 
 test('test tags: "лукалай" spelling and the ad set name as a fallback', () => {
-  assert.deepEqual(parseTestTags('nov26_UA Manager (Google Ads)_concept3_stat_v1_cv_лукалай'), { cv: 'cv', audience: 'lookalike' })
-  assert.deepEqual(parseTestTags('nov26_X_concept1_stat_v1_cv_lookalike'), { cv: 'cv', audience: 'lookalike' })
+  assert.deepEqual(parseTestTags('nov26_UA Manager (Google Ads)_concept3_stat_v1_cv_лукалай'), { cv: 'cv', audience: 'lookalike', geo: '', destination: '' })
+  assert.deepEqual(parseTestTags('nov26_X_concept1_stat_v1_cv_lookalike'), { cv: 'cv', audience: 'lookalike', geo: '', destination: '' })
 
   // The ad name says nothing: the ad set it ran in names the test.
-  assert.deepEqual(parseTestTags('nov26_X_concept1_stat_v1', 'AI Motion | no CV | UA'), { cv: 'no_cv', audience: '' })
-  assert.deepEqual(parseTestTags('nov26_X_concept1_stat_v1', 'Vacancies_General audience'), { cv: '', audience: 'general' })
-  assert.deepEqual(parseTestTags('nov26_X_concept1_stat_v1', 'Lookalike 1% UA'), { cv: '', audience: 'lookalike' })
+  assert.deepEqual(parseTestTags('nov26_X_concept1_stat_v1', 'AI Motion | no CV | UA'), { cv: 'no_cv', audience: '', geo: '', destination: '' })
+  assert.deepEqual(parseTestTags('nov26_X_concept1_stat_v1', 'Vacancies_General audience'), { cv: '', audience: 'general', geo: '', destination: '' })
+  assert.deepEqual(parseTestTags('nov26_X_concept1_stat_v1', 'Lookalike 1% UA'), { cv: '', audience: 'lookalike', geo: '', destination: '' })
   // The ad name wins over the ad set.
-  assert.deepEqual(parseTestTags('nov26_X_concept1_stat_v1_cv', 'no CV'), { cv: 'cv', audience: '' })
+  assert.deepEqual(parseTestTags('nov26_X_concept1_stat_v1_cv', 'no CV'), { cv: 'cv', audience: '', geo: '', destination: '' })
 })
 
 test('ads without a tag in their name are placed by ad set instead of "Інше"', () => {
@@ -371,4 +371,41 @@ test('ads without a tag in their name are placed by ad set instead of "Інше"
 
   assert.deepEqual(arms.map((arm) => arm.label), ['З CV', 'Без CV'])
   assert.deepEqual(arms.map((arm) => arm.creatives.map((item) => item.adId)), [['1', '3'], ['2']])
+})
+
+test('parseAdVacancy reads the December template: vacancy slug in the ad, seniority in the ad set', () => {
+  assert.equal(
+    parseAdVacancy('creative-marketing-manager_img_emoji_ua_v1', 'junior_creative-marketing-manager-poland-december2026'),
+    'Junior Creative Marketing Manager',
+  )
+  assert.equal(
+    parseAdVacancy('digital-marketing-specialist_img_hypotheses_ua_v1', 'digital-marketing-specialist-germany-december2026'),
+    'Digital Marketing Specialist',
+  )
+  assert.equal(
+    parseAdVacancy('ai-motion-designer_img_ai-tools_ua_v1', 'ai-motion-designer-link-no-cv-december2026'),
+    'AI Motion Designer',
+  )
+  // A broken ad name falls back to the ad set.
+  assert.equal(
+    parseAdVacancy('ai-motion-dai-motion-designer_img_team_ua_v1esigner_img_benefits_ua_v1 – копія', 'ai-motion-designer-link-no-cv-december2026'),
+    'AI Motion Designer',
+  )
+  assert.equal(parseAdVacancy('Свайп_Шукай_свою_вакансію', 'People in Office | Nov'), '')
+})
+
+test('splitIntoTests reads the country test from ad set names', () => {
+  const ad = (name, adsetName, spend) => ({ name, adsetName, spend })
+  const arms = splitIntoTests([
+    ad('creative-marketing-manager_img_emoji_ua_v1', 'junior_creative-marketing-manager-poland-december2026', 10),
+    ad('creative-marketing-manager_img_emoji_ua_v1', 'junior-creative-marketing-manager-germany-december2026', 5),
+    ad('creative-marketing-manager_img_ideas_ua_v1', 'junior-creative-marketing-manager-spain-december2026', 3),
+  ])
+  assert.deepEqual(arms.map((arm) => arm.label), ['Польща', 'Німеччина', 'Іспанія'])
+
+  // The same country everywhere is not a test; `ua` in the ad name is the language, not a country.
+  assert.equal(splitIntoTests([
+    ad('a_img_x_ua_v1', 'a-poland-december2026', 1),
+    ad('a_img_y_ua_v1', 'a-poland-december2026', 1),
+  ]).length, 1)
 })

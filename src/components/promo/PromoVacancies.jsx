@@ -18,7 +18,7 @@ import { Panel, PlatformIcon, TypeTag } from './PromoParts'
 const UNDEFINED_VACANCY_KEY = 'вакансію не визначено'
 
 function PlatformBlock({ block, currency, onOpen }) {
-  // A/B tests of the vacancy (cv / no cv, general / lookalike): own metrics, labels and creatives each.
+  // A/B tests of the vacancy (cv / no cv, general / lookalike, country, link / form): own metrics, labels and creatives each.
   const tests = block.tests?.length > 1 ? block.tests : null
   const metrics = [
     { label: 'Spend', value: formatMoney(block.spend, currency) },
@@ -156,7 +156,7 @@ function VacancyCard({ vacancy, report, onApplies, onFlushApplies, onOpen, onCom
       {vacancy.key === UNDEFINED_VACANCY_KEY ? (
         <p className="pr-vacancy-hint">
           У назвах цих оголошень немає вакансії. Назвіть оголошення за шаблоном{' '}
-          <code>nov26_Назва вакансії_concept1_…</code> або кампанію за шаблоном{' '}
+          <code>назва-вакансії_img_концепт_ua_v1</code> (адсет <code>junior-назва-вакансії-poland-december2026</code>) або кампанію за шаблоном{' '}
           <code>UNI | Вакансія | Назва | ММ.РРРР</code>.
         </p>
       ) : null}
