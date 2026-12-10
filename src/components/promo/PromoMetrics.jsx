@@ -92,7 +92,7 @@ function kpiTiles(report) {
       hint: kpis.follows
         ? ''
         : (report.byType || []).some((item) => item?.type === 'subs')
-          ? 'Meta не віддала підписників за період'
+          ? 'клікніть Followers у кампанії чи креативі нижче'
           : 'Немає кампаній на підписку',
     })
   }

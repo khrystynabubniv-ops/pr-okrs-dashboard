@@ -8,7 +8,7 @@ import { CreativeGrid, MetricTiles } from './PromoCreatives'
 import { Panel, PlatformBadge, TypeTag } from './PromoParts'
 
 // "Інші кампанії": everything that is not a vacancy (subscribers, awareness, unrecognized).
-export function PromoCampaigns({ report, onOpen }) {
+export function PromoCampaigns({ report, onOpen, onFollows }) {
   const { currency } = report
 
   return (
@@ -29,7 +29,7 @@ export function PromoCampaigns({ report, onOpen }) {
                 {campaign.type !== 'other' ? ` · ${campaignMonthWord(report.month)}` : ''}
               </h3>
               <p className="pr-campaign-name">{campaign.name}</p>
-              <MetricTiles metrics={campaignMetrics(campaign, currency)} />
+              <MetricTiles metrics={campaignMetrics(campaign, currency)} target={campaign} onFollows={onFollows} />
               {campaign.type === 'other' ? (
                 <p className="pr-rename-hint">
                   Перейменуйте кампанію за шаблоном <code>UNI | Вакансія | Назва | ММ.РРРР</code>
@@ -46,6 +46,7 @@ export function PromoCampaigns({ report, onOpen }) {
               type={campaign.type}
               currency={currency}
               onOpen={onOpen}
+              onFollows={campaign.type === 'subs' ? onFollows : undefined}
             />
           </div>
         ))}

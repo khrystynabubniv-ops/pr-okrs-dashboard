@@ -3,9 +3,96 @@ import { ChevronDown, ChevronUp, MessageSquare } from 'lucide-react'
 import { commentsLabel, creativeMetrics, formatMoney } from '../../lib/promo'
 import { CreativePreview } from './PromoParts'
 
+// Followers tile that turns into an input on click: Meta's API does not report Instagram follows,
+// so the number from Ads Manager ("Читачі в Instagram") is typed in. Saved on blur / Enter,
+// Escape cancels, empty removes the value.
+function FollowsTile({ metric, target, onSave }) {
+  const [editing, setEditing] = useState(false)
+  const [value, setValue] = useState('')
+  const [state, setState] = useState('')
+
+  function start() {
+    setValue(String(target.followsManual ?? ''))
+    setState('')
+    setEditing(true)
+  }
+
+  async function save() {
+    const trimmed = value.trim()
+    if (trimmed === String(target.followsManual ?? '')) {
+      setEditing(false)
+      return
+    }
+    if (trimmed !== '' && !/^\d+$/.test(trimmed)) {
+      setState('ціле число')
+      return
+    }
+
+    setState('…')
+    try {
+      await onSave(target, trimmed === '' ? null : Number(trimmed))
+      setState('')
+      setEditing(false)
+    } catch (error) {
+      setState('не збережено')
+      window.alert(`Followers не збережено: ${error.message}`)
+    }
+  }
+
+  if (editing) {
+    return (
+      <div className="pr-follows-tile editing">
+        <span>{metric.label}{state ? ` · ${state}` : ''}</span>
+        <input
+          type="number"
+          min="0"
+          step="1"
+          inputMode="numeric"
+          autoFocus
+          placeholder="з Ads Manager"
+          aria-label={`Followers: ${target.title || target.name}`}
+          value={value}
+          onChange={(event) => setValue(event.target.value)}
+          onBlur={save}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') event.currentTarget.blur()
+            if (event.key === 'Escape') setEditing(false)
+          }}
+        />
+      </div>
+    )
+  }
+
+  return (
+    <button
+      type="button"
+      className="pr-follows-tile"
+      onClick={start}
+      title="Клікніть, щоб внести «Читачі в Instagram» з Ads Manager — Meta не віддає їх через API"
+    >
+      <span>{metric.label}</span>
+      <strong>{metric.value}</strong>
+    </button>
+  )
+}
+
+// Metric tiles; the Followers tile is editable when onFollows is given.
+function MetricList({ metrics, target, onFollows }) {
+  return metrics.map((metric) =>
+    metric.edit === 'follows' && onFollows && target?.followsKey ? (
+      <FollowsTile key={metric.label} metric={metric} target={target} onSave={onFollows} />
+    ) : (
+      <div key={metric.label}>
+        <span>{metric.label}</span>
+        <strong>{metric.value}</strong>
+      </div>
+    ),
+  )
+}
+
 // One ad: preview with label, name, budget share, clicks/CTR/CPC and a comments link.
 // `type` is the campaign type (subs shows followers instead of clicks).
-export function CreativeCard({ creative, type, currency, onOpen }) {
+export function CreativeCard({ creative, type, currency, onOpen, onFollows }) {
   const metrics = creativeMetrics(creative, type, currency)
 
   return (
@@ -24,12 +111,7 @@ export function CreativeCard({ creative, type, currency, onOpen }) {
         </p>
       </div>
       <div className="pr-creative-metrics">
-        {metrics.map((metric) => (
-          <div key={metric.label}>
-            <span>{metric.label}</span>
-            <strong>{metric.value}</strong>
-          </div>
-        ))}
+        <MetricList metrics={metrics} target={creative} onFollows={onFollows} />
       </div>
       <button
         type="button"
@@ -43,15 +125,10 @@ export function CreativeCard({ creative, type, currency, onOpen }) {
   )
 }
 
-export function MetricTiles({ metrics }) {
+export function MetricTiles({ metrics, target, onFollows }) {
   return (
     <div className="pr-campaign-metrics">
-      {metrics.map((metric) => (
-        <div key={metric.label}>
-          <span>{metric.label}</span>
-          <strong>{metric.value}</strong>
-        </div>
-      ))}
+      <MetricList metrics={metrics} target={target} onFollows={onFollows} />
     </div>
   )
 }
@@ -75,7 +152,7 @@ function useColumns() {
 }
 
 // Shows only the first row of ads; "Показати все" reveals the rest.
-export function CreativeGrid({ creatives, type, currency, onOpen }) {
+export function CreativeGrid({ creatives, type, currency, onOpen, onFollows }) {
   const columns = useColumns()
   const [expanded, setExpanded] = useState(false)
   const collapsible = creatives.length > columns
@@ -91,6 +168,7 @@ export function CreativeGrid({ creatives, type, currency, onOpen }) {
             type={type}
             currency={currency}
             onOpen={onOpen}
+            onFollows={onFollows}
           />
         ))}
       </div>

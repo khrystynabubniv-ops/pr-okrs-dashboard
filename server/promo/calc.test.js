@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
+  applyManualFollows,
   buildReport,
   labelCreatives,
   monthRange,
@@ -153,4 +154,51 @@ test('labelCreatives: exactly one weakest ad, the lowest CTR with enough impress
   assert.deepEqual(byId, { lead: 'leader', mid: '', low: 'weak', tiny: '' })
   // A single ad has nothing to be weaker than.
   assert.equal(labelCreatives([creative('solo', 10, 5000, 50)])[0].label, 'leader')
+})
+
+test('applyManualFollows puts entered followers on follower campaigns and recomputes CPF', () => {
+  const campaigns = [
+    { id: '1', platform: 'meta', type: 'subs', title: 'Instagram New Follows', spend: 100, follows: 0, cpf: 0 },
+    { id: '2', platform: 'meta', type: 'subs', title: 'Other', spend: 50, follows: 0, cpf: 0 },
+    { id: '3', platform: 'meta', type: 'vac', title: 'Vacancy', spend: 10, follows: 0, cpf: 0 },
+  ]
+  const result = applyManualFollows(campaigns, { 'meta:1': 40 })
+
+  assert.equal(result[0].follows, 40)
+  assert.equal(result[0].cpf, 2.5)
+  assert.equal(result[0].followsManual, 40)
+  assert.equal(result[0].followsKey, 'meta:1')
+  assert.equal(result[1].followsManual, null)
+  assert.equal(result[1].follows, 0)
+  assert.equal(result[2].followsKey, undefined)
+})
+
+test('applyManualFollows sums creative followers when the campaign total is not entered', () => {
+  const campaign = {
+    id: '1',
+    platform: 'meta',
+    type: 'subs',
+    title: 'Instagram New Follows',
+    spend: 100,
+    follows: 0,
+    cpf: 0,
+    creatives: [
+      { adId: 'a', spend: 60, follows: 0, cpf: 0 },
+      { adId: 'b', spend: 40, follows: 0, cpf: 0 },
+    ],
+  }
+
+  const [summed] = applyManualFollows([campaign], { 'meta:1:ad:a': 30, 'meta:1:ad:b': 20 })
+  assert.equal(summed.follows, 50)
+  assert.equal(summed.cpf, 2)
+  assert.equal(summed.followsManual, null)
+  assert.equal(summed.followsFromCreatives, 50)
+  assert.equal(summed.creatives[0].followsKey, 'meta:1:ad:a')
+  assert.equal(summed.creatives[0].cpf, 2)
+
+  const [overridden] = applyManualFollows([campaign], { 'meta:1': 80, 'meta:1:ad:a': 30 })
+  assert.equal(overridden.follows, 80)
+  assert.equal(overridden.followsFromCreatives, null)
+  assert.equal(overridden.creatives[0].follows, 30)
+  assert.equal(overridden.creatives[1].followsManual, null)
 })

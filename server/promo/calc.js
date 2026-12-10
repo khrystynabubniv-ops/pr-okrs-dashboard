@@ -781,20 +781,72 @@ function platformTotals(campaigns) {
   return result
 }
 
+// Key of a follower campaign for its manually entered followers.
+export function followsKey(campaign) {
+  return `${campaign.platform || 'meta'}:${campaign.id}`
+}
+
+// Key of one ad inside a follower campaign, for followers entered per creative.
+export function creativeFollowsKey(campaign, creative) {
+  return `${followsKey(campaign)}:ad:${creative.adId}`
+}
+
+function enteredValue(follows, key) {
+  const value = follows[key]
+  return value === undefined || value === null ? null : value
+}
+
+// Meta does not report Instagram follows, so follower campaigns take the numbers the team entered:
+// per creative and/or for the whole campaign. follows: { key: number }.
+// Campaign total = the campaign-level number if entered, else the sum of entered creatives,
+// else what Meta reported.
+export function applyManualFollows(campaigns, follows = {}) {
+  return campaigns.map((campaign) => {
+    if (campaign.type !== 'subs') return campaign
+
+    let creativeSum = 0
+    let creativesEntered = 0
+    const creatives = (campaign.creatives || []).map((creative) => {
+      const key = creativeFollowsKey(campaign, creative)
+      const entered = enteredValue(follows, key)
+      if (entered === null) return { ...creative, followsKey: key, followsManual: null }
+      creativeSum += entered
+      creativesEntered += 1
+      return { ...creative, followsKey: key, followsManual: entered, follows: entered, cpf: entered ? creative.spend / entered : 0 }
+    })
+
+    const key = followsKey(campaign)
+    const entered = enteredValue(follows, key)
+    const total = entered ?? (creativesEntered ? creativeSum : null)
+    const base = {
+      ...campaign,
+      creatives,
+      followsKey: key,
+      followsManual: entered,
+      followsFromCreatives: entered === null && creativesEntered ? creativeSum : null,
+    }
+    if (total === null) return base
+
+    return { ...base, follows: total, cpf: total ? campaign.spend / total : 0 }
+  })
+}
+
 export function buildReport({
   snapshot,
   previousSnapshot,
   typeFilter = 'all',
   today = todayIso(),
   applies = {},
+  follows = {},
+  previousFollows = {},
   linkedinConfigured = false,
 }) {
   const type = normalizeTypeFilter(typeFilter)
   const monthKey = snapshot.month
   const range = monthRange(monthKey, today) || { since: monthFirstDay(monthKey), until: monthFirstDay(monthKey) }
-  const campaigns = buildCampaigns(snapshot, type)
+  const campaigns = applyManualFollows(buildCampaigns(snapshot, type), follows)
   const totals = totalsOf(campaigns)
-  const previousCampaigns = previousSnapshot ? buildCampaigns(previousSnapshot, type) : null
+  const previousCampaigns = previousSnapshot ? applyManualFollows(buildCampaigns(previousSnapshot, type), previousFollows) : null
   const previousTotals = previousCampaigns?.length ? totalsOf(previousCampaigns) : null
   const currency = snapshot.currency || 'USD'
   const vacancies = buildVacancies(campaigns, { applies, monthKey, today })

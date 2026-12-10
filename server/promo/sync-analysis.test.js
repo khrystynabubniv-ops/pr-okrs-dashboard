@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { commentsInput, splitSentences, validateAnalysis } from './analysis.js'
-import { flattenRow } from './followDebug.js'
 import { creativeImageHashes, mapAdsError, normalizeCreative, parseInsightRow, pickSquareImage } from './sync.js'
 
 const createHttpError = (status, message) => Object.assign(new Error(message), { status })
@@ -254,24 +253,4 @@ test('parseInsightRow counts follows from the Ads Manager results field', () => 
   )
 
   assert.equal(row.follows, 6)
-})
-
-test('flattenRow lists actions, windows and results and flags follow-like types', () => {
-  const items = flattenRow({
-    actions: [
-      { action_type: 'link_click', value: '151', '1d_click': '150' },
-      { action_type: 'onsite_conversion.ig_follow', value: '6', action_destination: 'instagram_profile' },
-    ],
-    results: [{ indicator: 'profile_visit_view', values: [{ value: '92' }] }],
-  })
-
-  assert.deepEqual(
-    items.map((item) => [item.source, item.type, item.value, item.follow]),
-    [
-      ['actions', 'link_click', '151', false],
-      ['actions', 'onsite_conversion.ig_follow → instagram_profile', '6', true],
-      ['results', 'profile_visit_view', '92', false],
-    ],
-  )
-  assert.deepEqual(items[0].extra, { '1d_click': '150' })
 })

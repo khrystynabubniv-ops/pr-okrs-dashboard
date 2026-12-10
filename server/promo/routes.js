@@ -4,6 +4,8 @@ import {
   PLATFORMS,
   buildCampaigns,
   buildReport,
+  creativeFollowsKey,
+  followsKey,
   isMonthKey,
   normalizeTypeFilter,
   previousMonthKey,
@@ -12,7 +14,6 @@ import {
 } from './calc.js'
 import { createPromoAnalysis } from './analysis.js'
 import { isBlock, sanitizeBlock } from './blocks.js'
-import { createFollowDebug } from './followDebug.js'
 import { getLinkedInConfig } from './linkedin.js'
 import { createPromoStore } from './store.js'
 import { createPromoSync } from './sync.js'
@@ -35,7 +36,6 @@ export function registerPromoRoutes(app, deps) {
   const store = createPromoStore({ createHttpError })
   const sync = createPromoSync({ ...deps, store })
   const analysis = createPromoAnalysis({ store, generateJsonViaAi, isAiConfigured, createHttpError })
-  const followDebug = createFollowDebug(deps)
 
   function ttlMs() {
     const hours = Number(process.env.PROMO_SNAPSHOT_TTL_HOURS)
@@ -152,6 +152,8 @@ export function registerPromoRoutes(app, deps) {
       cpc: item.cpc,
       follows: item.follows,
       cpf: item.cpf,
+      followsKey: item.followsKey,
+      followsManual: item.followsManual ?? null,
       hookRate: item.hookRate,
       holdRate: item.holdRate,
       label: item.label,
@@ -161,11 +163,15 @@ export function registerPromoRoutes(app, deps) {
 
   async function presentReport({ snapshot, previousSnapshot, type, staleReason }) {
     const applies = await store.listApplies(snapshot.month)
+    const follows = await store.listFollows(snapshot.month)
+    const previousFollows = previousSnapshot ? await store.listFollows(previousSnapshot.month) : {}
     const report = buildReport({
       snapshot,
       previousSnapshot,
       typeFilter: type,
       applies,
+      follows,
+      previousFollows,
       linkedinConfigured: Boolean(getLinkedInConfig()),
     })
     const creatives = report.campaigns.flatMap((campaign) => campaign.creatives)
@@ -227,13 +233,33 @@ export function registerPromoRoutes(app, deps) {
     response.json(await presentReport({ snapshot, previousSnapshot, type, staleReason }))
   }))
 
-  // TEMPORARY: shows every field where Meta might report Instagram follows (see followDebug.js).
-  app.get('/api/promo/follow-debug', requireAuth, asyncHandler(async (request, response) => {
+  // Followers of a follower campaign, typed in from Ads Manager ("Читачі в Instagram").
+  app.put('/api/promo/campaigns/follows', requireAuth, asyncHandler(async (request, response) => {
     const month = readMonth(request)
-    const snapshot = await store.getSnapshot(month)
-    if (!snapshot) throw createHttpError(404, 'Немає даних Meta за цей місяць. Спершу оновіть дані.')
+    const key = String(request.body?.key || '')
+    const raw = request.body?.follows
+    let follows = null
 
-    response.json(await followDebug.run(month, snapshot))
+    if (raw !== null && raw !== undefined && raw !== '') {
+      follows = Number(raw)
+      if (!Number.isInteger(follows) || follows < 0 || follows > MAX_APPLIES) {
+        throw createHttpError(400, 'Підписники мають бути цілим числом від 0.')
+      }
+    }
+
+    const snapshot = await store.getSnapshot(month)
+    const target = snapshot ? findFollowsTarget(buildCampaigns(snapshot, 'subs'), key) : null
+    if (!target) throw createHttpError(404, 'Кампанію чи креатив на підписників не знайдено серед кампаній цього місяця.')
+
+    const saved = await store.setFollows({
+      monthKey: month,
+      campaignKey: key,
+      title: target.title,
+      follows,
+      userId: request.user?.id,
+    })
+
+    response.json({ key, follows: saved })
   }))
 
   app.put('/api/promo/vacancies/:vacancyKey/applies', requireAuth, asyncHandler(async (request, response) => {
@@ -440,4 +466,14 @@ export function registerPromoRoutes(app, deps) {
   app.post('/api/promo/vacancies/:vacancyKey/comments', requireAuth, vacancyComments.add)
   app.patch('/api/promo/vacancies/:vacancyKey/comments/:id', requireAuth, vacancyComments.update)
   app.delete('/api/promo/vacancies/:vacancyKey/comments/:id', requireAuth, vacancyComments.remove)
+}
+
+// A follower campaign (key "meta:<id>") or one of its ads (key "meta:<id>:ad:<adId>").
+function findFollowsTarget(campaigns, key) {
+  for (const campaign of campaigns) {
+    if (followsKey(campaign) === key) return { title: campaign.title }
+    const creative = campaign.creatives.find((item) => creativeFollowsKey(campaign, item) === key)
+    if (creative) return { title: `${campaign.title} · ${creative.name}` }
+  }
+  return null
 }
