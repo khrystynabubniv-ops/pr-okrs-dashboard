@@ -143,6 +143,7 @@ export function registerPromoRoutes(app, deps) {
       title: item.creative.title || '',
       body: item.creative.body || '',
       status: item.status,
+      adsetName: item.adsetName || '',
       adsManagerUrl: adUrl(item.platform, item),
       spend: item.spend,
       sharePct: item.sharePct,
