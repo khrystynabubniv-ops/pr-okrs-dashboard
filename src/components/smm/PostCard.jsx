@@ -148,10 +148,13 @@ export function PostCard({ post, goalViews, onVariantChange }) {
         </div>
 
         {missing.size ? (
-          <p className="m-0 mt-auto text-xs leading-relaxed text-muted">
-            Це колаборація: решту статистики Meta віддає тільки автору поста
-            {post.collabOwner && post.collabOwner !== 'collab' ? ` (@${post.collabOwner})` : ''}.
-          </p>
+          // Заповнює місце схованих цифр, щоб картка в рядку не мала порожнечі.
+          <div className="flex min-h-[72px] flex-1 items-center justify-center rounded-[10px] border border-dashed border-line bg-surface-2 px-4 py-3 text-center">
+            <p className="m-0 max-w-[260px] text-xs leading-relaxed text-muted">
+              Це колаборація: решту статистики Meta віддає тільки автору поста
+              {post.collabOwner && post.collabOwner !== 'collab' ? ` (@${post.collabOwner})` : ''}.
+            </p>
+          </div>
         ) : null}
       </div>
     </>
