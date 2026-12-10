@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Pencil, Plus, Trash2 } from 'lucide-react'
 import { apiRequest } from '../../lib/api'
 import { formatDateShort } from '../../lib/smmFormat'
+import { ContentNoteImages } from './ContentNoteImages'
 
 const DEFAULT_CATEGORIES = ['Колаби', 'Івенти', 'Рубрики / інше']
 
@@ -43,9 +44,11 @@ export function ContentNotes({ monthKey }) {
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState('')
   const [addingName, setAddingName] = useState(null)
+  const [images, setImages] = useState({ monthKey, list: [] })
 
   if (state.monthKey !== monthKey) {
     setState({ monthKey, blocks: [], loading: true, error: '' })
+    setImages({ monthKey, list: [] })
     setEditing(null)
     setAddingName(null)
   }
@@ -71,10 +74,34 @@ export function ContentNotes({ monthKey }) {
         })
       })
 
+    apiRequest(`/api/smm/content-notes/images?month=${encodeURIComponent(monthKey)}`, {
+      skipQueryCache: true,
+    })
+      .then((data) => {
+        if (isMounted) setImages({ monthKey, list: data?.images || [] })
+      })
+      .catch(() => {})
+
     return () => {
       isMounted = false
     }
   }, [monthKey])
+
+  function renderImages(category) {
+    return (
+      <ContentNoteImages
+        monthKey={monthKey}
+        category={category}
+        images={images.list.filter((image) => image.category === category)}
+        onAdded={(image) =>
+          setImages((current) => ({ ...current, list: [...current.list, image] }))
+        }
+        onRemoved={(id) =>
+          setImages((current) => ({ ...current, list: current.list.filter((image) => image.id !== id) }))
+        }
+      />
+    )
+  }
 
   async function persist(nextBlocks) {
     setSaving(true)
@@ -116,7 +143,20 @@ export function ContentNotes({ monthKey }) {
 
   async function removeBlock(category) {
     const nextBlocks = state.blocks.filter((block) => block.category !== category)
-    if (await persist(nextBlocks)) setEditing(null)
+    if (!(await persist(nextBlocks))) return
+    setEditing(null)
+
+    // Фото видаленого блоку теж прибираємо.
+    const orphaned = images.list.filter((image) => image.category === category)
+    await Promise.all(
+      orphaned.map((image) =>
+        apiRequest(`/api/smm/content-notes/images/${image.id}`, { method: 'DELETE' }).catch(() => {}),
+      ),
+    )
+    setImages((current) => ({
+      ...current,
+      list: current.list.filter((image) => image.category !== category),
+    }))
   }
 
   function addBlock(event) {
@@ -269,6 +309,7 @@ export function ContentNotes({ monthKey }) {
                     <Pencil className="h-3.5 w-3.5" />
                     Заповнити
                   </button>
+                  {renderImages(block.category)}
                 </div>
               )
             }
@@ -300,6 +341,7 @@ export function ContentNotes({ monthKey }) {
                     {block.updatedByName ? ` · ${block.updatedByName}` : ''}
                   </p>
                 ) : null}
+                {renderImages(block.category)}
               </div>
             )
           })}

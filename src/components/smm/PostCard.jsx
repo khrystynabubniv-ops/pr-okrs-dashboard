@@ -66,6 +66,14 @@ export function PostCard({ post, goalViews, onVariantChange }) {
           </span>
           <span className="flex flex-wrap justify-end gap-1.5">
             {isTrial ? <span className="sm-tag sm-tag-violet">Пробний</span> : null}
+            {post.collabOwner ? (
+              <span
+                className="sm-tag sm-tag-sky"
+                title={post.collabOwner === 'collab' ? 'Колаб-пост' : `Колаб-пост акаунта @${post.collabOwner}`}
+              >
+                Колаб{post.collabOwner === 'collab' ? '' : ` · @${post.collabOwner}`}
+              </span>
+            ) : null}
             {post.tag ? (
               <span className={`sm-tag ${POST_TAG_CLASSES[post.tag] || 'sm-tag-mute'}`}>
                 {post.tag}
