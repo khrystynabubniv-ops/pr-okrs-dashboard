@@ -96,7 +96,7 @@ function indexOfWords(haystack, needle) {
 }
 
 function isTestWord(word) {
-  return GEO_WORDS.has(word) || ['link', 'form', 'lead', 'leads', 'leadform', 'cv', 'no', 'nocv', 'without', 'general', 'broad', 'lookalike', 'lal'].includes(word)
+  return GEO_WORDS.has(word) || ['link', 'cv', 'no', 'nocv', 'without', 'general', 'broad', 'lookalike', 'lal'].includes(word)
 }
 
 function titleFromWords(words) {
@@ -349,8 +349,7 @@ const GEO = {
 const GEO_WORDS = new Set(Object.keys(GEO).filter((word) => GEO[word]))
 
 // A/B tests are encoded in names: `..._cv` / `..._no_cv` / `nocv` (CV required or not),
-// `..._general` / `..._лукалай(к)` (audience), a country (`-poland-`, geo) and `link` / `form`
-// (where the ad leads). Looked up in the ad name first, then in the ad set name it ran in.
+// `..._general` / `..._лукалай(к)` (audience) and a country (`-poland-`, geo). Looked up in the ad name first, then in the ad set name it ran in.
 // Returns '' for a dimension the text does not mention.
 function testTagsFromText(text, { geo = false } = {}) {
   const joined = `_${String(text || '')
@@ -364,9 +363,8 @@ function testTagsFromText(text, { geo = false } = {}) {
       ? 'general'
       : ''
   const country = geo ? joined.split('_').find((word) => GEO_WORDS.has(word)) || '' : ''
-  const destination = /_(lead_?form|instant_?form|form)_/.test(joined) ? 'form' : /_link_/.test(joined) ? 'link' : ''
 
-  return { cv, audience, geo: country ? `geo:${country}` : '', destination }
+  return { cv, audience, geo: country ? `geo:${country}` : '' }
 }
 
 export function parseTestTags(adName, adsetName = '') {
@@ -384,7 +382,6 @@ export function parseTestTags(adName, adsetName = '') {
     cv: fromAd.cv || fromAdset.cv,
     audience: fromAd.audience || fromAdset.audience,
     geo: fromAdset.geo,
-    destination: fromAd.destination || fromAdset.destination,
   }
 }
 
@@ -393,13 +390,11 @@ const TEST_LABELS = {
   no_cv: 'Без CV',
   general: 'General',
   lookalike: 'Lookalike',
-  link: 'Посилання',
-  form: 'Лід-форма',
   other: 'Інше',
   ...Object.fromEntries([...GEO_WORDS].map((word) => [`geo:${word}`, GEO[word]])),
 }
-const TEST_ORDER = ['cv', 'no_cv', 'general', 'lookalike', ...[...GEO_WORDS].map((word) => `geo:${word}`), 'link', 'form', 'other']
-const TEST_DIMENSIONS = ['cv', 'audience', 'geo', 'destination']
+const TEST_ORDER = ['cv', 'no_cv', 'general', 'lookalike', ...[...GEO_WORDS].map((word) => `geo:${word}`), 'other']
+const TEST_DIMENSIONS = ['cv', 'audience', 'geo']
 
 // Splits the ads of one vacancy into test arms. A dimension is a test only when its values differ
 // between ads (cv vs no_cv, general vs lookalike); otherwise the vacancy stays one group.
