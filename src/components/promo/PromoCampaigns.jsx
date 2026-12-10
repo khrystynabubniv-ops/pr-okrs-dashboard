@@ -14,7 +14,7 @@ import { Panel, PlatformBadge, TypeTag } from './PromoParts'
 function adsetsOf(campaign) {
   const groups = new Map()
   campaign.creatives.forEach((creative) => {
-    const name = creative.adsetName || 'Без адсету'
+    const name = creative.adsetName || 'Без adset'
     if (!groups.has(name)) groups.set(name, { name, creatives: [], spend: 0, clicks: 0, impressions: 0, follows: 0 })
     const group = groups.get(name)
     group.creatives.push(creative)
@@ -68,7 +68,7 @@ function CampaignCreatives({ campaign, currency, onOpen, onFollows }) {
       {adsets.map((adset) => (
         <section className="pr-test" key={adset.name}>
           <header className="pr-test-head">
-            <span className="pr-test-kicker">Адсет</span>
+            <span className="pr-test-kicker">Adset</span>
             <span className="pr-test-tag">{adset.name}</span>
             <AdsetMetrics adset={adset} type={campaign.type} currency={currency} />
           </header>
