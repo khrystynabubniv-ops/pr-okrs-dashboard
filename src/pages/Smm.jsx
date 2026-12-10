@@ -11,7 +11,7 @@ import { SmmConclusions } from '../components/smm/SmmConclusions'
 import { TrendChart } from '../components/smm/TrendChart'
 import { useSmmData } from '../hooks/useSmmData'
 import { buildSmmInsightsPayload, formatNumber, monthToIsoMonth } from '../lib/smmData'
-import { formatCompact, formatDateShort, monthLocative, pluralUk } from '../lib/smmFormat'
+import { formatCompact, formatDateTime, monthLocative, pluralUk } from '../lib/smmFormat'
 import './Smm.css'
 
 const anchors = [
@@ -109,12 +109,12 @@ export function SmmPage({ selectedMonth, onMonthChange }) {
       onMonthChange={onMonthChange}
       source={
         data.meta?.frozenAt
-          ? `${data.source} · зафіксовано ${formatDateShort(data.meta.frozenAt)}`
+          ? `${data.source} · зафіксовано ${formatDateTime(data.meta.frozenAt)}`
           : data.source
       }
       sourceHint={
         data.meta?.frozenAt
-          ? 'Цифри місяця зафіксовані на початку наступного місяця і більше не змінюються, навіть якщо пост потім піде в промо.'
+          ? 'Цифри місяця зафіксовані в останній день місяця о 23:50–23:59 за Києвом і більше не оновлюються, тож промо з наступного місяця на них не впливає.'
           : ''
       }
     >

@@ -4120,13 +4120,11 @@ async function fetchInstagramSmmData(monthInput) {
     throw createHttpError(400, 'Передайте month у форматі YYYY-MM або назву місяця.')
   }
 
-  // Закритий місяць, уже зафіксований 1 числа: цифри більше не тягнемо з Meta,
-  // щоб промо поста пізніше не міняло показники місяця.
+  // Місяць, зафіксований о 23:50–23:59 (Київ) в останній день: цифри більше не тягнемо з Meta,
+  // щоб промо з нового місяця не впливало на органіку.
+  const snapshot = await smmStore.getSnapshot(monthKey)
+  if (snapshot) return buildSmmPayloadFromInputs(snapshot.inputs, monthKey, snapshot.frozenAt)
   const closed = isClosedSmmMonth(monthKey)
-  if (closed) {
-    const snapshot = await smmStore.getSnapshot(monthKey)
-    if (snapshot) return buildSmmPayloadFromInputs(snapshot.inputs, monthKey, snapshot.frozenAt)
-  }
 
   const config = getMetaInstagramConfig()
   const cacheKey = [
@@ -4139,12 +4137,13 @@ async function fetchInstagramSmmData(monthInput) {
   const cached = readSmmDataCache(cacheKey)
   if (cached) return cached
 
-  const inputs = await collectInstagramSmmInputs(config, monthKey)
+  // Закритий місяць без зліпка (сервер не встиг до півночі): фіксуємо одразу, без чекання.
+  const inputs = await collectInstagramSmmInputs(config, monthKey, { fresh: closed })
   let frozenAt = ''
 
-  if (closed && (isCompleteSmmSnapshot(inputs, monthKey) || isPastSmmFreezeGrace(monthKey))) {
+  if (closed) {
     frozenAt = (await smmStore.saveSnapshot(monthKey, inputs)).frozenAt
-    console.info(`[smm] ${monthKey} frozen with ${inputs.media.length} media`)
+    console.info(`[smm] ${monthKey} frozen late with ${inputs.media.length} media`)
   }
 
   const payload = await buildSmmPayloadFromInputs(inputs, monthKey, frozenAt)
@@ -4153,7 +4152,7 @@ async function fetchInstagramSmmData(monthInput) {
 }
 
 // Усе, що Meta віддала для місяця: з цього будується сторінка (і це ж фіксуємо).
-async function collectInstagramSmmInputs(config, monthKey) {
+async function collectInstagramSmmInputs(config, monthKey, { fresh = false } = {}) {
   const fetchRange = smmHistoryRange(monthKey)
 
   const [profile, ownMedia, collabMedia, accountInsightsResult] = await Promise.all([
@@ -4178,7 +4177,7 @@ async function collectInstagramSmmInputs(config, monthKey) {
   const mediaInsightEntries = await mapWithConcurrency(
     insightMedia,
     boundedInteger(process.env.META_MEDIA_INSIGHTS_CONCURRENCY, 4, 1, 8),
-    async (media) => [media.id, await fetchInstagramMediaInsightsCached(config, media)],
+    async (media) => [media.id, await fetchInstagramMediaInsightsCached(config, media, { fresh })],
   )
   const mediaInsightsById = new Map(mediaInsightEntries.filter(([id]) => id))
   const media = rawMedia
@@ -4217,34 +4216,51 @@ async function buildSmmPayloadFromInputs(inputs, monthKey, frozenAt = '') {
   return { ...payload, meta: { ...payload.meta, frozenAt: frozenAt || '' } }
 }
 
+// Дата й час за Києвом: межі місяця для фіксації рахуємо по київському часу.
+function kyivNow(date = new Date()) {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Europe/Kyiv',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    })
+      .formatToParts(date)
+      .map((part) => [part.type, part.value]),
+  )
+  return {
+    monthKey: `${parts.year}-${parts.month}`,
+    day: Number(parts.day),
+    hour: Number(parts.hour),
+    minute: Number(parts.minute),
+    lastDay: new Date(Date.UTC(Number(parts.year), Number(parts.month), 0)).getUTCDate(),
+  }
+}
+
 function isClosedSmmMonth(monthKey) {
-  return monthKey < formatIsoDate(new Date()).slice(0, 7)
+  return monthKey < kyivNow().monthKey
 }
 
-// Фіксуємо одразу, якщо Meta віддала статистику по всіх власних постах місяця.
-// Інакше чекаємо (пробуємо щогодини) до 4 числа, а тоді фіксуємо те, що є.
-function isCompleteSmmSnapshot(inputs, monthKey) {
-  if (inputs.accountInsightsError) return false
-  const range = smmMonthRange(monthKey)
-  return inputs.media
-    .filter((item) => !item.collabOwner && item.type !== 'story' && smmDateInRange(item.publishedAt, range))
-    .every((item) => item.views > 0 || item.reach > 0)
-}
+// Останній день місяця, 23:50–23:59 за Києвом: фіксуємо поточний місяць, поки промо з
+// нового місяця ще не почалось. Якщо сервер це вікно пропустив, закритий місяць без
+// зліпка фіксується за першої нагоди (час фіксації видно на сторінці).
+async function freezeSmmMonthIfDue() {
+  const now = kyivNow()
+  const inFreezeWindow = now.day === now.lastDay && now.hour === 23 && now.minute >= 50
+  const target = inFreezeWindow ? now.monthKey : shiftSmmMonth(now.monthKey, -1)
 
-function isPastSmmFreezeGrace(monthKey) {
-  const next = shiftSmmMonth(monthKey, 1)
-  return Date.now() >= Date.parse(`${next}-04T00:00:00Z`)
-}
-
-// 1 числа (і щогодини, поки не вийде) фіксуємо минулий місяць, навіть якщо сторінку ніхто не відкрив.
-async function freezePreviousSmmMonth() {
-  const previous = shiftSmmMonth(formatIsoDate(new Date()).slice(0, 7), -1)
   try {
-    if (await smmStore.getSnapshot(previous)) return
-    getMetaInstagramConfig()
-    await fetchInstagramSmmData(previous)
+    if (await smmStore.getSnapshot(target)) return
+    if (!inFreezeWindow && !isClosedSmmMonth(target)) return
+    const config = getMetaInstagramConfig()
+    const inputs = await collectInstagramSmmInputs(config, target, { fresh: true })
+    await smmStore.saveSnapshot(target, inputs)
+    console.info(`[smm] ${target} frozen with ${inputs.media.length} media`)
   } catch (error) {
-    console.warn(`[smm] freeze ${previous}: ${error.message}`)
+    console.warn(`[smm] freeze ${target}: ${error.message}`)
   }
 }
 
@@ -5066,7 +5082,7 @@ function selectSmmMediaForInsights(rawMedia, monthKey) {
   return prioritizeSmmMediaForInsights(needed, monthRange)
 }
 
-async function fetchInstagramMediaInsightsCached(config, media) {
+async function fetchInstagramMediaInsightsCached(config, media, { fresh = false } = {}) {
   const cached = smmMediaInsightsCache.get(media.id)
   const publishedAt = Date.parse(isoDateBoundary(media.timestamp))
   const ageDays = Number.isFinite(publishedAt) ? (Date.now() - publishedAt) / 86400000 : 0
@@ -5075,7 +5091,7 @@ async function fetchInstagramMediaInsightsCached(config, media) {
       ? SMM_MEDIA_INSIGHTS_SETTLED_TTL_MS
       : SMM_MEDIA_INSIGHTS_FRESH_TTL_MS
 
-  if (cached && Date.now() - cached.fetchedAt < ttl) return cached.insights
+  if (!fresh && cached && Date.now() - cached.fetchedAt < ttl) return cached.insights
 
   const insights = await fetchInstagramMediaInsights(config, media)
   // Порожню відповідь (rate limit / помилка) не кешуємо, щоб наступний запит спробував знову.
@@ -8718,9 +8734,9 @@ app.use((error, _request, response, _next) => {
 app.listen(port, () => {
   console.log(`Comms Tool API listening on port ${port}`)
 
-  // Фіксація минулого місяця Instagram: перша спроба за хвилину після старту, далі щогодини.
+  // Фіксація місяця Instagram о 23:50–23:59 (Київ) в останній день; перевірка кожні 5 хвилин.
   if (process.env.NODE_ENV !== 'test' && process.env.SMM_FREEZE_DISABLED !== '1') {
-    setTimeout(freezePreviousSmmMonth, 60 * 1000).unref()
-    setInterval(freezePreviousSmmMonth, 60 * 60 * 1000).unref()
+    setTimeout(freezeSmmMonthIfDue, 60 * 1000).unref()
+    setInterval(freezeSmmMonthIfDue, 5 * 60 * 1000).unref()
   }
 })
