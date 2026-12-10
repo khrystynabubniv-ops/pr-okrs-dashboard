@@ -205,6 +205,7 @@ export function getSmmMonthData(month) {
       permalink: '',
       variantTag: null,
       collabOwner: index === 1 ? 'partner.brand' : '',
+      missingMetrics: index === 1 ? ['views', 'reach', 'shares', 'saves', 'newFollowers', 'avgWatchTime'] : [],
       ...post,
       engagement: {
         ...post.engagement,

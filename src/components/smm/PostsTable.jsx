@@ -54,6 +54,15 @@ function PostsTableRow({ post, onVariantChange }) {
     Number(engagement.shares || 0) +
     Number(engagement.saves || 0) +
     Number(engagement.comments || 0)
+  const missing = new Set(post.missingMetrics || [])
+  const collabNote = 'Колаборація: Meta віддає цю статистику тільки автору поста.'
+  const cell = (key, value, prefix = '') =>
+    missing.has(key) ? (
+      <span title={collabNote} className="text-ink3">—</span>
+    ) : (
+      `${prefix}${formatNumber(value || 0)}`
+    )
+  const mainKey = isReel || missing.has('reach') ? 'views' : 'reach'
 
   async function handleToggleVariant() {
     if (savingVariant) return
@@ -115,18 +124,20 @@ function PostsTableRow({ post, onVariantChange }) {
         </div>
       </td>
       <td className="mono whitespace-nowrap text-right font-semibold text-ink">
-        {formatNumber((isReel ? post.views : post.reach || post.views) || 0)}
+        {cell(mainKey, isReel ? post.views : post.reach || post.views)}
         <span className="ml-1 text-[11px] font-medium text-ink3">{isReel ? 'views' : 'reach'}</span>
       </td>
-      <td className="mono whitespace-nowrap text-right text-ink2">{formatNumber(engagement.likes || 0)}</td>
-      <td className="mono whitespace-nowrap text-right text-ink2">{formatNumber(engagement.comments || 0)}</td>
-      <td className="mono whitespace-nowrap text-right text-ink2">{formatNumber(engagement.shares || 0)}</td>
-      <td className="mono whitespace-nowrap text-right text-ink2">{formatNumber(engagement.saves || 0)}</td>
-      <td className="mono whitespace-nowrap text-right font-semibold text-ink">{formatNumber(interactions)}</td>
+      <td className="mono whitespace-nowrap text-right text-ink2">{cell('likes', engagement.likes)}</td>
+      <td className="mono whitespace-nowrap text-right text-ink2">{cell('comments', engagement.comments)}</td>
+      <td className="mono whitespace-nowrap text-right text-ink2">{cell('shares', engagement.shares)}</td>
+      <td className="mono whitespace-nowrap text-right text-ink2">{cell('saves', engagement.saves)}</td>
+      <td className="mono whitespace-nowrap text-right font-semibold text-ink">{missing.has('shares') || missing.has('saves') ? cell('shares', 0) : formatNumber(interactions)}</td>
       <td className="mono whitespace-nowrap text-right font-semibold text-accent-d">
-        {post.newFollowers === null || post.newFollowers === undefined
-          ? '—'
-          : `+${formatNumber(post.newFollowers)}`}
+        {missing.has('newFollowers')
+          ? cell('newFollowers', 0)
+          : post.newFollowers === null || post.newFollowers === undefined
+            ? '—'
+            : `+${formatNumber(post.newFollowers)}`}
       </td>
     </tr>
   )
