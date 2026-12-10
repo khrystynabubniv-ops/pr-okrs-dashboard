@@ -200,10 +200,11 @@ export function getSmmMonthData(month) {
       static: { count: byType('static').length, avgReach: average(byType('static'), 'reach') },
       trialReels: { count: posts.length - realPosts.length },
     },
-    posts: posts.map((post) => ({
+    posts: posts.map((post, index) => ({
       thumbnailUrl: null,
       permalink: '',
       variantTag: null,
+      collabOwner: index === 1 ? 'partner.brand' : '',
       ...post,
       engagement: {
         ...post.engagement,

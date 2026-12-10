@@ -11,7 +11,7 @@ import { SmmConclusions } from '../components/smm/SmmConclusions'
 import { TrendChart } from '../components/smm/TrendChart'
 import { useSmmData } from '../hooks/useSmmData'
 import { buildSmmInsightsPayload, formatNumber, monthToIsoMonth } from '../lib/smmData'
-import { formatCompact, monthLocative, pluralUk } from '../lib/smmFormat'
+import { formatCompact, formatDateShort, monthLocative, pluralUk } from '../lib/smmFormat'
 import './Smm.css'
 
 const anchors = [
@@ -104,7 +104,20 @@ export function SmmPage({ selectedMonth, onMonthChange }) {
   const allPostsUrl = data.meta?.profileUrl || ''
 
   return (
-    <SmmShell selectedMonth={selectedMonth} onMonthChange={onMonthChange} source={data.source}>
+    <SmmShell
+      selectedMonth={selectedMonth}
+      onMonthChange={onMonthChange}
+      source={
+        data.meta?.frozenAt
+          ? `${data.source} · зафіксовано ${formatDateShort(data.meta.frozenAt)}`
+          : data.source
+      }
+      sourceHint={
+        data.meta?.frozenAt
+          ? 'Цифри місяця зафіксовані на початку наступного місяця і більше не змінюються, навіть якщо пост потім піде в промо.'
+          : ''
+      }
+    >
       {data.integrationError || data.meta?.accountInsightsError ? (
         <section className="rounded-[10px] border border-warn/30 bg-warmsoft px-4 py-3">
           <div className="flex items-start gap-3">
@@ -289,7 +302,7 @@ export function SmmPage({ selectedMonth, onMonthChange }) {
   )
 }
 
-function SmmShell({ selectedMonth, onMonthChange, source, children }) {
+function SmmShell({ selectedMonth, onMonthChange, source, sourceHint = '', children }) {
   return (
     <div className="space-y-7">
       <div className="ui-panel flex flex-col gap-3 px-4 py-3.5 lg:flex-row lg:items-center lg:justify-between">
@@ -307,7 +320,7 @@ function SmmShell({ selectedMonth, onMonthChange, source, children }) {
             ))}
           </nav>
         </div>
-        <span className="inline-flex items-center gap-2 text-xs font-semibold text-muted">
+        <span className="inline-flex items-center gap-2 text-xs font-semibold text-muted" title={sourceHint || undefined}>
           <span className="relative flex h-2 w-2">
             <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-pos opacity-40" />
             <span className="relative inline-flex h-2 w-2 rounded-full bg-pos" />

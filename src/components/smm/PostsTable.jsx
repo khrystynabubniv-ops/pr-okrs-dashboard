@@ -84,6 +84,11 @@ function PostsTableRow({ post, onVariantChange }) {
             {POST_TYPE_LABELS[post.type] || post.type} · {formatPostDate(post.publishedAt)}
           </span>
           {isTrial ? <span className="sm-tag sm-tag-violet">Пробний</span> : null}
+          {post.collabOwner ? (
+            <span className="sm-tag sm-tag-sky">
+              Колаб{post.collabOwner === 'collab' ? '' : ` · @${post.collabOwner}`}
+            </span>
+          ) : null}
           {post.tag ? (
             <span className={`sm-tag ${POST_TAG_CLASSES[post.tag] || 'sm-tag-mute'}`}>{post.tag}</span>
           ) : null}

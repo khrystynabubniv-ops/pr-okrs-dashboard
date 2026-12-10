@@ -46,6 +46,7 @@ import {
 } from './db/index.js'
 import { registerPromoRoutes } from './promo/routes.js'
 import { registerSmmLinkedInRoutes } from './smm/linkedinRoutes.js'
+import { createSmmStore } from './smm/smmStore.js'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
@@ -158,6 +159,7 @@ const mailchimpReportsCache = new Map()
 const smmDataCache = new Map()
 const smmInsightsCache = new Map()
 const smmMediaInsightsCache = new Map()
+const smmStore = createSmmStore()
 let googleTokenCache = null
 
 app.use(cors())
@@ -4118,6 +4120,14 @@ async function fetchInstagramSmmData(monthInput) {
     throw createHttpError(400, 'Передайте month у форматі YYYY-MM або назву місяця.')
   }
 
+  // Закритий місяць, уже зафіксований 1 числа: цифри більше не тягнемо з Meta,
+  // щоб промо поста пізніше не міняло показники місяця.
+  const closed = isClosedSmmMonth(monthKey)
+  if (closed) {
+    const snapshot = await smmStore.getSnapshot(monthKey)
+    if (snapshot) return buildSmmPayloadFromInputs(snapshot.inputs, monthKey, snapshot.frozenAt)
+  }
+
   const config = getMetaInstagramConfig()
   const cacheKey = [
     config.accountId,
@@ -4129,18 +4139,35 @@ async function fetchInstagramSmmData(monthInput) {
   const cached = readSmmDataCache(cacheKey)
   if (cached) return cached
 
-  const monthRange = smmMonthRange(monthKey)
+  const inputs = await collectInstagramSmmInputs(config, monthKey)
+  let frozenAt = ''
+
+  if (closed && (isCompleteSmmSnapshot(inputs, monthKey) || isPastSmmFreezeGrace(monthKey))) {
+    frozenAt = (await smmStore.saveSnapshot(monthKey, inputs)).frozenAt
+    console.info(`[smm] ${monthKey} frozen with ${inputs.media.length} media`)
+  }
+
+  const payload = await buildSmmPayloadFromInputs(inputs, monthKey, frozenAt)
+  if (!frozenAt) writeSmmDataCache(cacheKey, payload)
+  return payload
+}
+
+// Усе, що Meta віддала для місяця: з цього будується сторінка (і це ж фіксуємо).
+async function collectInstagramSmmInputs(config, monthKey) {
   const fetchRange = smmHistoryRange(monthKey)
 
-  const [profile, rawMedia, accountInsightsResult] = await Promise.all([
+  const [profile, ownMedia, collabMedia, accountInsightsResult] = await Promise.all([
     fetchInstagramProfile(config),
     fetchInstagramMedia(config, fetchRange),
+    fetchInstagramCollabMedia(config, fetchRange),
     fetchInstagramAccountInsights(config, fetchRange, monthKey).catch((error) => ({
       error: error.message,
       insights: {},
       followActions: {},
     })),
   ])
+  const ownIds = new Set(ownMedia.map((item) => item.id))
+  const rawMedia = [...ownMedia, ...collabMedia.filter((item) => !ownIds.has(item.id))]
   const accountInsights = accountInsightsResult.insights || accountInsightsResult
   const followActions = accountInsightsResult.followActions || {}
   const accountInsightsError = accountInsightsResult.error || ''
@@ -4158,25 +4185,67 @@ async function fetchInstagramSmmData(monthInput) {
     .map((item) => normalizeInstagramMedia(item, mediaInsightsById.get(item.id) || {}, profile))
     .filter((item) => item.id && item.publishedAt)
     .sort((left, right) => Date.parse(right.publishedAt) - Date.parse(left.publishedAt))
-  const [followersByMonth, postOverrides] = await Promise.all([
-    resolveSmmFollowersByMonth([monthKey, ...media.map((item) => item.publishedAt.slice(0, 7))], profile),
-    resolveSmmPostOverrides(),
-  ])
+  const followersByMonth = await resolveSmmFollowersByMonth(
+    [monthKey, ...media.map((item) => item.publishedAt.slice(0, 7))],
+    profile,
+  )
 
-  const payload = buildLiveSmmPayload({
+  return {
     accountInsights,
     accountInsightsError,
     followActions,
-    followersByMonth,
-    postOverrides,
+    followersByMonth: Object.fromEntries(followersByMonth),
     media,
-    monthKey,
-    monthRange,
     profile,
+  }
+}
+
+async function buildSmmPayloadFromInputs(inputs, monthKey, frozenAt = '') {
+  const payload = buildLiveSmmPayload({
+    accountInsights: inputs.accountInsights || {},
+    accountInsightsError: inputs.accountInsightsError || '',
+    followActions: inputs.followActions || {},
+    followersByMonth: new Map(Object.entries(inputs.followersByMonth || {})),
+    // Позначка «Пробний» лишається живою і для зафіксованого місяця.
+    postOverrides: await resolveSmmPostOverrides(),
+    media: inputs.media || [],
+    monthKey,
+    monthRange: smmMonthRange(monthKey),
+    profile: inputs.profile || {},
   })
 
-  writeSmmDataCache(cacheKey, payload)
-  return payload
+  return { ...payload, meta: { ...payload.meta, frozenAt: frozenAt || '' } }
+}
+
+function isClosedSmmMonth(monthKey) {
+  return monthKey < formatIsoDate(new Date()).slice(0, 7)
+}
+
+// Фіксуємо одразу, якщо Meta віддала статистику по всіх власних постах місяця.
+// Інакше чекаємо (пробуємо щогодини) до 4 числа, а тоді фіксуємо те, що є.
+function isCompleteSmmSnapshot(inputs, monthKey) {
+  if (inputs.accountInsightsError) return false
+  const range = smmMonthRange(monthKey)
+  return inputs.media
+    .filter((item) => !item.collabOwner && item.type !== 'story' && smmDateInRange(item.publishedAt, range))
+    .every((item) => item.views > 0 || item.reach > 0)
+}
+
+function isPastSmmFreezeGrace(monthKey) {
+  const next = shiftSmmMonth(monthKey, 1)
+  return Date.now() >= Date.parse(`${next}-04T00:00:00Z`)
+}
+
+// 1 числа (і щогодини, поки не вийде) фіксуємо минулий місяць, навіть якщо сторінку ніхто не відкрив.
+async function freezePreviousSmmMonth() {
+  const previous = shiftSmmMonth(formatIsoDate(new Date()).slice(0, 7), -1)
+  try {
+    if (await smmStore.getSnapshot(previous)) return
+    getMetaInstagramConfig()
+    await fetchInstagramSmmData(previous)
+  } catch (error) {
+    console.warn(`[smm] freeze ${previous}: ${error.message}`)
+  }
 }
 
 function getMetaInstagramConfig() {
@@ -4314,6 +4383,43 @@ async function fetchInstagramMedia(config, range) {
   })
 
   return fetchMetaPaged(config, url, 'Meta API не повернув Instagram media.')
+}
+
+// Колаб-пости: створені іншим акаунтом, де ми прийняли запрошення співавтора. Їх немає в
+// /media, Meta віддає їх окремо в /collaborative_media. Помилка тут не ламає сторінку.
+async function fetchInstagramCollabMedia(config, range) {
+  const safeRange = clipSmmRangeToNow(range)
+  if (!safeRange) return []
+
+  const fields = [
+    'id',
+    'caption',
+    'media_type',
+    'media_product_type',
+    'media_url',
+    'permalink',
+    'thumbnail_url',
+    'timestamp',
+    'like_count',
+    'comments_count',
+    'username',
+    'children{media_type,media_url,thumbnail_url}',
+  ].join(',')
+
+  // Якщо Meta не дає якесь поле для чужих медіа, пробуємо ще раз із базовим набором.
+  const basicFields = 'id,caption,media_type,media_product_type,permalink,timestamp,username'
+  for (const fieldSet of [fields, basicFields]) {
+    try {
+      const url = metaUrl(config, `${config.accountId}/collaborative_media`, { fields: fieldSet, limit: 50 })
+      const items = await fetchMetaPaged(config, url, 'Meta API не повернув collaborative media.')
+      return items
+        .filter((item) => smmDateInRange(item.timestamp, safeRange))
+        .map((item) => ({ ...item, collabOwner: textValue(item.username) || 'collab' }))
+    } catch (error) {
+      console.warn(`[smm] collaborative_media (${fieldSet === fields ? 'full' : 'basic'} fields): ${error.message}`)
+    }
+  }
+  return []
 }
 
 async function fetchInstagramAccountInsights(config, range, monthKey) {
@@ -4863,6 +4969,8 @@ function normalizeInstagramMedia(rawMedia = {}, insights = {}, profile = {}) {
     publishedAt: textValue(rawMedia.timestamp).slice(0, 10),
     thumbnailUrl: instagramThumbnailUrl(rawMedia, type),
     permalink: textValue(rawMedia.permalink),
+    // Колаб: пост іншого акаунта, де ми співавтор (з /collaborative_media).
+    collabOwner: textValue(rawMedia.collabOwner),
     // Instagram Trial Reels: поки рілз не "розшарений" у стрічку/грід підписників,
     // Meta повертає is_shared_to_feed=false. Це і є пробний рілз.
     sharedToFeed: typeof rawMedia.is_shared_to_feed === 'boolean' ? rawMedia.is_shared_to_feed : null,
@@ -7142,6 +7250,63 @@ app.put('/api/smm/content-notes', requireAuth, asyncHandler(async (request, resp
   response.json({ month, blocks: saved })
 }))
 
+// Скріни зі статистикою до блоків «Що було в контенті» (колаби, івенти, ...).
+const SMM_NOTE_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif'])
+const SMM_NOTE_IMAGE_MAX_BYTES = 8 * 1024 * 1024
+
+app.get('/api/smm/content-notes/images', asyncHandler(async (request, response) => {
+  const month = smmMonthKey(request.query.month)
+  if (!month) throw createHttpError(400, 'Передайте month у форматі YYYY-MM.')
+
+  const images = await smmStore.listImages(month)
+  response.json({
+    month,
+    images: images.map((image) => ({ ...image, url: `/api/smm/content-notes/images/${image.id}` })),
+  })
+}))
+
+app.post('/api/smm/content-notes/images', requireAuth, asyncHandler(async (request, response) => {
+  const month = smmMonthKey(request.body?.month)
+  const category = textValue(request.body?.category).slice(0, 80)
+  const contentType = textValue(request.body?.contentType).toLowerCase()
+  const base64 = textValue(request.body?.data).replace(/^data:[^;]+;base64,/, '')
+
+  if (!month || !category) throw createHttpError(400, 'Передайте month і category.')
+  if (!SMM_NOTE_IMAGE_TYPES.has(contentType)) {
+    throw createHttpError(400, 'Підтримуються картинки PNG, JPEG, WebP або GIF.')
+  }
+
+  const data = Buffer.from(base64, 'base64')
+  if (!data.length) throw createHttpError(400, 'Порожній файл.')
+  if (data.length > SMM_NOTE_IMAGE_MAX_BYTES) throw createHttpError(413, 'Картинка більша за 8 МБ.')
+
+  const image = await smmStore.addImage({ month, category, contentType, data, userId: request.user?.id })
+  response.status(201).json({ ...image, url: `/api/smm/content-notes/images/${image.id}` })
+}))
+
+app.get('/api/smm/content-notes/images/:id', asyncHandler(async (request, response) => {
+  const id = textValue(request.params.id)
+  if (!/^[0-9a-f-]{36}$/i.test(id)) throw createHttpError(400, 'Невірний id картинки.')
+
+  const image = await smmStore.getImage(id)
+  if (!image) {
+    response.status(404).end()
+    return
+  }
+
+  response.set('Content-Type', image.contentType)
+  response.set('Cache-Control', 'private, max-age=31536000, immutable')
+  response.send(image.data)
+}))
+
+app.delete('/api/smm/content-notes/images/:id', requireAuth, asyncHandler(async (request, response) => {
+  const id = textValue(request.params.id)
+  if (!/^[0-9a-f-]{36}$/i.test(id)) throw createHttpError(400, 'Невірний id картинки.')
+
+  await smmStore.deleteImage(id)
+  response.status(204).end()
+}))
+
 app.get('/api/smm/followers', asyncHandler(async (request, response) => {
   const month = textValue(request.query.month)
 
@@ -8515,4 +8680,10 @@ app.use((error, _request, response, _next) => {
 
 app.listen(port, () => {
   console.log(`Comms Tool API listening on port ${port}`)
+
+  // Фіксація минулого місяця Instagram: перша спроба за хвилину після старту, далі щогодини.
+  if (process.env.NODE_ENV !== 'test' && process.env.SMM_FREEZE_DISABLED !== '1') {
+    setTimeout(freezePreviousSmmMonth, 60 * 1000).unref()
+    setInterval(freezePreviousSmmMonth, 60 * 60 * 1000).unref()
+  }
 })

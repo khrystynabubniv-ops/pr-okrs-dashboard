@@ -19,6 +19,7 @@ export const BACKUP_TABLES = [
   'promo_vacancy_applies',
   'integration_sync_runs',
   'smm_content_notes',
+  'smm_month_snapshots',
 ]
 
 export function isDatabaseConfigured() {
