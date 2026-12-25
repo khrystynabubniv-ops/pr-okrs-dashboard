@@ -330,6 +330,16 @@ export function createLinkedInClient({ createHttpError, fetchImpl = fetch }) {
     return extra
   }
 
+  // { creativeId: { thumbnailUrl } } with new links, for images whose saved link expired.
+  async function refreshThumbnails(config, ids) {
+    const result = {}
+    for (const id of ids) {
+      const { thumbnailUrl } = await enrichCreative(config, { id }, { postsDenied: true })
+      result[id] = { thumbnailUrl }
+    }
+    return result
+  }
+
   async function syncLinkedIn(config, range) {
     const currency = await fetchAccountCurrency(config)
     const campaigns = (await listCampaigns(config)).filter((campaign) => overlapsRange(campaign, range))
@@ -390,5 +400,5 @@ export function createLinkedInClient({ createHttpError, fetchImpl = fetch }) {
     return { currency, campaigns: usedCampaigns, ads, rows }
   }
 
-  return { syncLinkedIn }
+  return { syncLinkedIn, refreshThumbnails }
 }

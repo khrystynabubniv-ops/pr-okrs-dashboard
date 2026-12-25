@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createImageArchive, createPromoKeeper, downloadCreativeImage, mergeReach, mergeSnapshotPart } from './archive.js'
 import { buildReport, monthFrozenAt } from './calc.js'
+import { createLinkedInClient } from './linkedin.js'
 import { createPromoSync } from './sync.js'
 
 const ad = (id, campaignId, extra = {}) => ({
@@ -78,8 +79,8 @@ test('images are saved once; expired Meta links are renewed', async () => {
   const calls = []
   const archive = createImageArchive({
     store,
-    refreshCreatives: async (ads) => Object.fromEntries(ads.map((item) => [item.id, { thumbnailUrl: 'fresh', imageUrl: 'fresh' }])),
-    download: async (url) => (calls.push(url), url.endsWith('/a') ? null : { contentType: 'image/png', data: Buffer.from('x') }),
+    refreshCreatives: async (_platform, ads) => Object.fromEntries(ads.map((item) => [item.id, { thumbnailUrl: 'fresh', imageUrl: 'fresh' }])),
+    download: async (url) => (calls.push(url), !url || url.endsWith('/a') || url.endsWith('/l') ? { error: 'HTTP 403' } : { contentType: 'image/png', data: Buffer.from('x') }),
   })
   const snapshot = {
     ads: { a: ad('a', '1'), b: ad('b', '1') },
@@ -92,10 +93,36 @@ test('images are saved once; expired Meta links are renewed', async () => {
   assert.equal(calls.length, count)
 })
 
+test('one platform failing to renew links does not stop the other', async () => {
+  const store = memoryStore()
+  const archive = createImageArchive({
+    store,
+    refreshCreatives: async (platform, ads) => {
+      if (platform === 'linkedin') throw new Error('токен')
+      return Object.fromEntries(ads.map((item) => [item.id, { thumbnailUrl: 'fresh' }]))
+    },
+    download: async (url) => (url === 'fresh' ? { contentType: 'image/png', data: Buffer.from('x') } : { error: 'HTTP 403' }),
+  })
+  const missing = await archive.archive({
+    month: '2026-11', ads: { a: ad('a', '1') }, linkedin: { ads: { l: { id: 'l', creative: { thumbnailUrl: '' } } } },
+  })
+  assert.equal(missing, 1)
+  assert.deepEqual([...store.images.keys()], ['meta:ca'])
+})
+
+test('LinkedIn thumbnails can be asked again', async () => {
+  const client = createLinkedInClient({
+    createHttpError: (status, message) => new Error(message),
+    fetchImpl: async () => new Response(JSON.stringify({ metadata: { assetURL: 'https://media.licdn.com/new.jpg' } })),
+  })
+  const config = { accessToken: 't', accountId: '1', version: '202611', timeoutMs: 1000 }
+  assert.deepEqual(await client.refreshThumbnails(config, ['900']), { 900: { thumbnailUrl: 'https://media.licdn.com/new.jpg' } })
+})
+
 test('only images from the ad platforms are downloaded', async () => {
   const answer = (type) => async () => new Response('x', { headers: { 'content-type': type } })
-  assert.equal(await downloadCreativeImage('https://evil.example/a.png', answer('image/png')), null)
-  assert.equal(await downloadCreativeImage('https://a.fbcdn.net/a', answer('text/html')), null)
+  assert.equal((await downloadCreativeImage('https://evil.example/a.png', answer('image/png'))).error, 'host evil.example')
+  assert.equal((await downloadCreativeImage('https://a.fbcdn.net/a', answer('text/html'))).error, 'type text/html')
   assert.equal((await downloadCreativeImage('https://a.fbcdn.net/a', answer('image/jpeg'))).contentType, 'image/jpeg')
 })
 

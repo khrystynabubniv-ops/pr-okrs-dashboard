@@ -414,7 +414,12 @@ export function createPromoSync({
   }
 
   // Creatives with working image links for ads whose saved links have expired: { adId: creative }.
-  async function refreshCreatives(ads) {
+  async function refreshCreatives(platform, ads) {
+    if (platform === 'linkedin') {
+      const linkedinConfig = getLinkedInConfig()
+      return linkedinConfig ? linkedinClient.refreshThumbnails(linkedinConfig, ads.map((ad) => ad.id)) : {}
+    }
+
     const config = getMetaAdsConfig()
     const ids = ads.map((ad) => ad.id)
     let details = await fetchAdDetails(config, ids)

@@ -91,20 +91,23 @@ export function imagePath(platform, key) {
   return `/api/promo/images/${platform}/${encodeURIComponent(key)}`
 }
 
+// { contentType, data } or { error: why not }
 export async function downloadCreativeImage(url, fetchImpl = fetch) {
+  if (!url) return { error: 'no link' }
   try {
     const parsed = new URL(url)
-    if (parsed.protocol !== 'https:' || !IMAGE_HOST.test(parsed.hostname)) return null
+    if (parsed.protocol !== 'https:' || !IMAGE_HOST.test(parsed.hostname)) return { error: `host ${parsed.hostname}` }
 
     const response = await fetchImpl(parsed, { signal: AbortSignal.timeout(20000) })
-    if (!response.ok) return null
+    if (!response.ok) return { error: `HTTP ${response.status}` }
     const contentType = (response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase()
-    if (!IMAGE_TYPE.test(contentType)) return null
+    if (!IMAGE_TYPE.test(contentType)) return { error: `type ${contentType || 'unknown'}` }
 
     const data = Buffer.from(await response.arrayBuffer())
-    return data.length && data.length <= MAX_IMAGE_BYTES ? { contentType, data } : null
-  } catch {
-    return null
+    if (!data.length || data.length > MAX_IMAGE_BYTES) return { error: `size ${data.length}` }
+    return { contentType, data }
+  } catch (error) {
+    return { error: error?.name || 'failed' }
   }
 }
 
@@ -120,7 +123,7 @@ function snapshotImages(snapshot) {
   return [...byKey.values()]
 }
 
-// refreshCreatives(ads) -> { adId: creative } with working links, asked from Meta when the saved ones expired.
+// refreshCreatives(platform, ads) -> { adId: creative } with working links, for when the saved ones expired.
 export function createImageArchive({ store, refreshCreatives, download = downloadCreativeImage }) {
   async function saveAll(items) {
     const missed = []
@@ -129,9 +132,9 @@ export function createImageArchive({ store, refreshCreatives, download = downloa
     async function worker() {
       for (let item = queue.shift(); item; item = queue.shift()) {
         const { platform, key, creative } = item
-        const image = creative?.thumbnailUrl ? await download(creative.thumbnailUrl) : null
-        if (image) await store.saveImage({ platform, key, ...image, fullSize: Boolean(creative.imageUrl) })
-        else missed.push(item)
+        const image = await download(creative?.thumbnailUrl)
+        if (image.data) await store.saveImage({ platform, key, ...image, fullSize: Boolean(creative.imageUrl) })
+        else missed.push({ ...item, error: image.error })
       }
     }
 
@@ -151,15 +154,29 @@ export function createImageArchive({ store, refreshCreatives, download = downloa
       .map((item) => ({ ...item, creative: item.ad.creative }))
     if (!wanted.length) return 0
 
-    let missed = await saveAll(wanted)
-    const expired = missed.filter((item) => item.platform === 'meta')
-    if (expired.length) {
-      const creatives = await refreshCreatives(expired.map((item) => item.ad))
-      const others = missed.filter((item) => item.platform !== 'meta')
-      missed = [...others, ...(await saveAll(expired.map((item) => ({ ...item, creative: creatives[item.ad.id] }))))]
+    const expired = await saveAll(wanted)
+    const missed = []
+    for (const platform of new Set(expired.map((item) => item.platform))) {
+      const items = expired.filter((item) => item.platform === platform)
+      try {
+        const creatives = await refreshCreatives(platform, items.map((item) => item.ad))
+        missed.push(...(await saveAll(items.map((item) => ({ ...item, creative: creatives[item.ad.id] })))))
+      } catch (error) {
+        // One platform being down must not stop the other.
+        missed.push(...items.map((item) => ({ ...item, error: `refresh: ${error.message}` })))
+      }
     }
 
-    return missed.filter((item) => !stored.has(`${item.platform}:${item.key}`)).length
+    const lost = missed.filter((item) => !stored.has(`${item.platform}:${item.key}`))
+    if (lost.length) {
+      const reasons = {}
+      lost.forEach(({ platform, error }) => {
+        const reason = `${platform}: ${error}`
+        reasons[reason] = (reasons[reason] || 0) + 1
+      })
+      console.warn(`[promo] ${snapshot.month}: images not saved`, JSON.stringify(reasons))
+    }
+    return lost.length
   }
 
   return { archive }
@@ -198,7 +215,6 @@ export function createPromoKeeper({ store, archive, syncMonth, canSync, ttlMs, g
       .archive(snapshot)
       .then((missing) => {
         imagesDone.set(snapshot.month, { fetchedAt: snapshot.fetchedAt, missing, at: Date.now() })
-        if (missing) console.warn(`[promo] ${snapshot.month}: ${missing} creative images could not be saved`)
         return missing
       })
       .finally(() => savingImages.delete(snapshot.month))
