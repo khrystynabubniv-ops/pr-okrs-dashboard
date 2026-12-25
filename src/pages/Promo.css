@@ -1450,6 +1450,29 @@ button.pr-preview:focus-visible {
   box-shadow: 0 0 0 3px var(--accent-soft);
 }
 
+.pr-ashby {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pr-ashby em {
+  flex: none;
+}
+
+.pr-ashby input {
+  height: 24px;
+  font-size: 13px;
+}
+
+.pr-vacancy-title .pr-span-note,
+.pr-span-note {
+  margin: 0;
+  max-width: 340px;
+  color: var(--accent-d);
+  font-size: 12px;
+}
+
 .pr-vacancy-comments {
   border-bottom: 1px solid var(--line);
   background: var(--surface);

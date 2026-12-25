@@ -173,7 +173,19 @@ export function monthRange(monthKey, today = todayIso()) {
   return { since, until: today < last ? today : last }
 }
 
-function addDays(iso, days) {
+// Closed month: its numbers never change any more. `frozenAt` is written by the first complete sync after
+// the month ended; older snapshots count as closed when they were taken after the month ended.
+export function monthFrozenAt(snapshot, today = todayIso()) {
+  if (!snapshot) return ''
+  if (snapshot.frozenAt) return snapshot.frozenAt
+  const last = `${snapshot.month}-${String(daysInMonth(snapshot.month)).padStart(2, '0')}`
+  const fetchedOn = todayIso(new Date(snapshot.fetchedAt))
+  return fetchedOn > last && today > addDays(last, MONTH_GRACE_DAYS) ? snapshot.fetchedAt : ''
+}
+
+export const MONTH_GRACE_DAYS = 7
+
+export function addDays(iso, days) {
   const date = new Date(`${iso}T00:00:00Z`)
   date.setUTCDate(date.getUTCDate() + days)
   return date.toISOString().slice(0, 10)
@@ -651,16 +663,59 @@ function platformBlock(platform, campaigns, monthKey, today) {
 
 // Applies of a vacancy: from Meta when the month is tracked (LinkedIn spend stays out of the cost),
 // otherwise the number the team typed in, which covers all platforms.
-function vacancyApplies(blocks, entered, spend) {
+// `ashby`: applies Meta did not report, typed in by the team and added on top.
+function vacancyApplies(blocks, entered, spend, ashby = null) {
   const tracked = applyTotals(blocks)
-  if (tracked.applies !== undefined) return { appliesSource: 'meta', ...tracked }
+  if (tracked.applies !== undefined) {
+    const metaSpend = blocks.reduce((sum, block) => sum + (typeof block.applies === 'number' ? block.spend : 0), 0)
+    const applies = tracked.applies === null && ashby === null ? null : (tracked.applies || 0) + (ashby || 0)
+    return {
+      appliesSource: 'meta',
+      metaApplies: tracked.applies,
+      metaSpend,
+      ashbyApplies: ashby,
+      applies,
+      costPerApply: metaSpend > 0 && applies > 0 ? metaSpend / applies : null,
+    }
+  }
 
   const applies = entered ?? null
   return { appliesSource: 'manual', applies, costPerApply: applies > 0 ? spend / applies : null }
 }
 
+// Applies of all vacancies. In tracked months the cost leaves out vacancies without Meta ads.
+function vacancyTotals(vacancies) {
+  const applies = vacancies.reduce((sum, vacancy) => sum + (vacancy.applies || 0), 0)
+  const tracked = vacancies.filter((vacancy) => vacancy.appliesSource === 'meta')
+  if (!tracked.length) return { applies }
+  if (tracked.every((vacancy) => vacancy.applies === null)) return { applies: null, costPerApply: null }
+
+  const onMeta = tracked.filter((vacancy) => vacancy.metaApplies !== null)
+  const count = onMeta.reduce((sum, vacancy) => sum + vacancy.applies, 0)
+  const spend = onMeta.reduce((sum, vacancy) => sum + vacancy.metaSpend, 0)
+  return {
+    applies,
+    costPerApply: count > 0 ? spend / count : null,
+    ashbyApplies: tracked.reduce((sum, vacancy) => sum + (vacancy.ashbyApplies || 0), 0),
+  }
+}
+
+// Months in which the campaigns behind a card spent money, when there is more than one.
+// campaignMonths: { 'meta:<campaign id>': ['2026-11', '2026-12'] }
+function spanMonths(campaigns, campaignMonths) {
+  const months = campaigns
+    .flatMap((campaign) => campaign.campaignRefs)
+    .map((ref) => campaignMonths[ref] || [])
+    .filter((list) => list.length > 1)
+    .flat()
+  return [...new Set(months)].sort()
+}
+
 // One card per vacancy, regardless of how many platforms ran it.
-export function buildVacancies(campaigns, { applies = {}, monthKey, today = todayIso() }) {
+export function buildVacancies(
+  campaigns,
+  { applies = {}, ashbyApplies = {}, campaignMonths = {}, monthKey, today = todayIso() },
+) {
   const groups = new Map()
 
   campaigns
@@ -696,7 +751,8 @@ export function buildVacancies(campaigns, { applies = {}, monthKey, today = toda
         impressions,
         ctr: impressions ? (clicks / impressions) * 100 : 0,
         cpc: clicks ? spend / clicks : 0,
-        ...vacancyApplies(blocks, applies[group.key], spend),
+        ...vacancyApplies(blocks, applies[group.key], spend, ashbyApplies[group.key] ?? null),
+        spanMonths: spanMonths(group.campaigns, campaignMonths),
         platforms: blocks,
       }
     })
@@ -776,10 +832,7 @@ export function buildWeeks(snapshot, typeFilter, range) {
 }
 
 export function buildByType(campaigns, vacancies = []) {
-  const applies = {
-    applies: vacancies.reduce((sum, vacancy) => sum + (vacancy.applies || 0), 0),
-    ...applyTotals(campaigns),
-  }
+  const applies = vacancyTotals(vacancies)
 
   return TYPE_ORDER.map((type) => {
     const list = campaigns.filter((campaign) => campaign.type === type)
@@ -971,6 +1024,8 @@ export function buildReport({
   typeFilter = 'all',
   today = todayIso(),
   applies = {},
+  ashbyApplies = {},
+  campaignMonths = {},
   follows = {},
   previousFollows = {},
   linkedinConfigured = false,
@@ -983,7 +1038,7 @@ export function buildReport({
   const previousCampaigns = previousSnapshot ? applyManualFollows(buildCampaigns(previousSnapshot, type), previousFollows) : null
   const previousTotals = previousCampaigns?.length ? totalsOf(previousCampaigns) : null
   const currency = snapshot.currency || 'USD'
-  const vacancies = buildVacancies(campaigns, { applies, monthKey, today })
+  const vacancies = buildVacancies(campaigns, { applies, ashbyApplies, campaignMonths, monthKey, today })
   const missing = vacancies.filter(
     (vacancy) => vacancy.appliesSource === 'manual' && vacancy.applies === null,
   ).length
@@ -992,6 +1047,7 @@ export function buildReport({
     month: monthKey,
     type,
     asOf: snapshot.fetchedAt,
+    frozenAt: monthFrozenAt(snapshot, today),
     currency,
     appliesTracked: Boolean(snapshot.appliesTracked),
     since: range.since,
@@ -1001,8 +1057,7 @@ export function buildReport({
       deltas: buildDeltas(totals, previousTotals),
       byPlatform: platformTotals(campaigns),
       previousMonth: previousSnapshot?.month || previousMonthKey(monthKey),
-      applies: vacancies.reduce((sum, vacancy) => sum + (vacancy.applies || 0), 0),
-      ...applyTotals(campaigns),
+      ...vacancyTotals(vacancies),
       vacanciesCount: vacancies.length,
       vacanciesMissingApplies: missing,
     },
@@ -1011,7 +1066,9 @@ export function buildReport({
     did: buildDid(campaigns, currency),
     campaigns,
     vacancies,
-    otherCampaigns: campaigns.filter((campaign) => campaign.type !== 'vac'),
+    otherCampaigns: campaigns
+      .filter((campaign) => campaign.type !== 'vac')
+      .map((campaign) => ({ ...campaign, spanMonths: spanMonths([campaign], campaignMonths) })),
     linkedin: describeLinkedIn(snapshot, linkedinConfigured),
     counts: {
       campaigns: new Set(campaigns.flatMap((campaign) => campaign.campaignRefs)).size,

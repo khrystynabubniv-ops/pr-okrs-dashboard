@@ -122,7 +122,9 @@ LINKEDIN_TIMEOUT_MS=30000
 - `META_AD_ACCOUNT_ID` — ID рекламного кабінету у форматі `act_XXXX`.
 - `META_FOLLOW_ACTION_TYPES` — `action_type` із `actions`, які рахуються як нові підписники Instagram (через кому). Значення за замовчуванням треба звірити у Graph API Explorer для ваших кампаній на підписку.
 - `META_APPLY_ACTION_TYPES` — `action_type`, який рахується як apply (через кому). За замовчуванням `submit_application_website`: подія SubmitApplication пікселя «Universe Careers Site», у insights вона приходить у полі `conversions`. Та сама заявка дублюється під `submit_application_total` (`conversions`) і `offsite_conversion.fb_pixel_custom` (`actions`), тому береться найбільше з чисел, а не сума.
-- `PROMO_SNAPSHOT_TTL_HOURS` — через скільки годин snapshot поточного місяця оновлюється у фоні (за замовчуванням 24). Місяці, що завершились понад 7 днів тому, самі не оновлюються; кнопка «Оновити» синхронізує будь-який місяць.
+- `PROMO_SNAPSHOT_TTL_HOURS` — через скільки годин snapshot поточного місяця оновлюється у фоні (за замовчуванням 24). Закритий місяць більше не змінюється.
+- Архів Промо: раз на добу сервер сам оновлює поточний місяць і зберігає в Postgres усі цифри та копії картинок і обкладинок відео (`promo_creative_images`), тож сторінка не залежить від посилань Meta і доступу до кабінету. Завершена кампанія фіксується через повну добу після останніх витрат, увесь місяць — 2-го числа наступного. `PROMO_ARCHIVE_DISABLED=1` вимикає фонову задачу.
+- Applies з Ashby, яких немає в Meta, вносяться вручну на картці вакансії й додаються до цифри Meta (`promo_vacancy_ashby_applies`).
 - `META_ADS_TIMEOUT_MS`, `META_PROMO_MAX_PAGES` — таймаут запитів до Marketing API і ліміт сторінок insights.
 
 Як це працює:

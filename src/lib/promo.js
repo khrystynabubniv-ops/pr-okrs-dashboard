@@ -366,6 +366,42 @@ export function formatPeriod(start, end) {
   return `${formatIsoDay(start)} – ${end ? formatIsoDay(end) : 'зараз'}`
 }
 
+// "Кампанія тривала в різні місяці": which months, and that the card shows only one of them.
+export function spanNote(months, monthKey) {
+  if (!months || months.length < 2) return ''
+  const name = (key) => MONTHS[Number(key.slice(5)) - 1].split(' ')[0].toLowerCase()
+  return `Кампанія тривала в різні місяці (${months.map(name).join(', ')}). Тут дані лише за ${name(monthKey)}.`
+}
+
+// Optimistic update after typing the Ashby applies of a vacancy (added to what Meta reported).
+export function applyAshbyApplies(report, key, value) {
+  const vacancies = report.vacancies.map((vacancy) => {
+    if (vacancy.key !== key) return vacancy
+    const applies = vacancy.metaApplies === null && value === null ? null : (vacancy.metaApplies || 0) + (value || 0)
+    return {
+      ...vacancy,
+      ashbyApplies: value,
+      applies,
+      costPerApply: vacancy.metaSpend > 0 && applies > 0 ? vacancy.metaSpend / applies : null,
+    }
+  })
+  const sum = (list, field) => list.reduce((total, vacancy) => total + (vacancy[field] || 0), 0)
+  const onMeta = vacancies.filter((vacancy) => vacancy.metaApplies !== null)
+  const count = sum(onMeta, 'applies')
+  const totals = {
+    applies: vacancies.every((vacancy) => vacancy.applies === null) ? null : sum(vacancies, 'applies'),
+    costPerApply: count > 0 ? sum(onMeta, 'metaSpend') / count : null,
+    ashbyApplies: sum(vacancies, 'ashbyApplies'),
+  }
+
+  return {
+    ...report,
+    vacancies,
+    byType: report.byType.map((row) => (row.type === 'vac' ? { ...row, ...totals } : row)),
+    kpis: { ...report.kpis, ...totals },
+  }
+}
+
 // Optimistic update of everything that depends on a vacancy's applies.
 export function applyApplies(report, key, value) {
   const vacancies = report.vacancies.map((vacancy) =>

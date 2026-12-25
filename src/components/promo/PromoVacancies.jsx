@@ -12,6 +12,7 @@ import {
   formatUnitMoney,
   hasTrackedApplies,
   pluralUk,
+  spanNote,
   vacancyCommentsPath,
 } from '../../lib/promo'
 import { Comments } from './PromoComments'
@@ -128,6 +129,7 @@ function VacancyCard({ vacancy, report, onApplies, onFlushApplies, onOpen, onCom
   const { currency } = report
   const tracked = vacancy.appliesSource === 'meta'
   const platformNames = vacancy.platforms.map((block) => block.label).join(' + ')
+  const note = spanNote(vacancy.spanMonths, report.month)
   const [commentsOpen, setCommentsOpen] = useState(false)
 
   return (
@@ -139,6 +141,7 @@ function VacancyCard({ vacancy, report, onApplies, onFlushApplies, onOpen, onCom
           <p>
             {formatPeriod(vacancy.start, vacancy.end)} · {dayWord(vacancy.days)} · {platformNames}
           </p>
+          {note ? <p className="pr-span-note">{note}</p> : null}
           <button
             type="button"
             className={`pr-comment-chip${vacancy.commentsCount ? ' has' : ''}`}
@@ -158,7 +161,22 @@ function VacancyCard({ vacancy, report, onApplies, onFlushApplies, onOpen, onCom
             <div className="pr-vacancy-tile pr-vacancy-input">
               <span>Applies</span>
               <strong>{formatApplies(vacancy.applies)}</strong>
-              <em>авто з Meta</em>
+              <em>{vacancy.metaApplies === null ? 'Meta —' : `авто з Meta: ${formatInt(vacancy.metaApplies)}`}</em>
+              <label className="pr-ashby">
+                <em>+ Ashby</em>
+                <input
+                  type="number"
+                  min="0"
+                  step="1"
+                  inputMode="numeric"
+                  placeholder="0"
+                  title="Заявки з Ashby, яких немає в Meta. Додаються до цифри Meta."
+                  aria-label={`Додаткові applies з Ashby: ${vacancy.title}`}
+                  value={vacancy.ashbyApplies ?? ''}
+                  onChange={(event) => onApplies(vacancy, event.target.value)}
+                  onBlur={() => onFlushApplies(vacancy)}
+                />
+              </label>
             </div>
           ) : (
             <label className="pr-vacancy-tile pr-vacancy-input">
@@ -179,7 +197,7 @@ function VacancyCard({ vacancy, report, onApplies, onFlushApplies, onOpen, onCom
           <div className="pr-vacancy-tile">
             <span>Cost per apply</span>
             <strong>{formatCostPerApply(vacancy.costPerApply, currency)}</strong>
-            <em>{tracked ? 'лише Meta' : vacancy.costPerApply === null ? 'внесіть applies' : 'усі платформи'}</em>
+            <em>{tracked ? (vacancy.ashbyApplies ? 'витрати лише Meta' : 'лише Meta') : vacancy.costPerApply === null ? 'внесіть applies' : 'усі платформи'}</em>
           </div>
           <div className="pr-vacancy-tile">
             <span>Days running</span>

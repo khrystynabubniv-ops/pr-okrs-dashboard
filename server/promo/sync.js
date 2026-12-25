@@ -6,8 +6,13 @@
 //   3. ad details + creatives via ?ids=...   (50 ads per call)
 //   4. square image variants via adimages    (optional, failures are ignored)
 //   5. video lengths via ?ids=...            (optional, failures are ignored)
+//   6. campaign statuses via ?ids=...        (optional, failures are ignored)
+//
+// What is already saved is never lost: finished campaigns are frozen, ads Meta no longer returns stay,
+// and the first complete sync after the month ended closes the whole month (see archive.js).
 
-import { monthRange, todayIso, tracksApplies } from './calc.js'
+import { mergeReach, mergeSnapshotPart } from './archive.js'
+import { MONTH_GRACE_DAYS, monthFrozenAt, monthRange, todayIso, tracksApplies } from './calc.js'
 import { createLinkedInClient, getLinkedInConfig } from './linkedin.js'
 
 const INSIGHT_FIELDS = [
@@ -392,19 +397,54 @@ export function createPromoSync({
     }
   }
 
+  // { campaignId: status }, 'COMPLETED' once the end date has passed. Optional: a failure freezes nothing.
+  async function fetchCampaignStatuses(config, ids) {
+    try {
+      const campaigns = await fetchByIds(config, ids, 'effective_status,stop_time', 'Meta не повернула статуси кампаній.')
+      return Object.fromEntries(
+        Object.entries(campaigns).map(([id, campaign]) => {
+          const ended = campaign?.stop_time && Date.parse(campaign.stop_time) < Date.now()
+          return [id, ended ? 'COMPLETED' : campaign?.effective_status || '']
+        }),
+      )
+    } catch (error) {
+      if (error?.metaRateLimited) throw error
+      return {}
+    }
+  }
+
+  // Creatives with working image links for ads whose saved links have expired: { adId: creative }.
+  async function refreshCreatives(ads) {
+    const config = getMetaAdsConfig()
+    const ids = ads.map((ad) => ad.id)
+    let details = await fetchAdDetails(config, ids)
+
+    // One deleted ad makes Meta refuse the whole list: ask one by one.
+    if (!Object.keys(details).length && ids.length > 1) {
+      details = {}
+      for (const id of ids) Object.assign(details, await fetchAdDetails(config, [id]))
+    }
+
+    const fresh = Object.fromEntries(
+      Object.entries(details).map(([id, detail]) => [id, { id, creative: normalizeCreative(detail.creative) }]),
+    )
+    await applySquareImages(config, fresh)
+    return Object.fromEntries(Object.entries(fresh).map(([id, ad]) => [id, ad.creative]))
+  }
+
   // LinkedIn is optional and independent: whatever happens here, the Meta part of the snapshot is saved.
   // On failure the previous LinkedIn data is kept (marked as stale with its own date).
-  async function syncLinkedInPart(monthKey, range, metaCurrency) {
+  async function syncLinkedInPart(previous, range, metaCurrency) {
     const config = getLinkedInConfig()
-    if (!config) return undefined
+    if (!config) return previous // disconnected later: keep what was collected
 
-    const previous = (await store.getSnapshot(monthKey))?.linkedin
     const kept = previous
       ? {
           currency: previous.currency,
           campaigns: previous.campaigns || {},
           ads: previous.ads || {},
           rows: previous.rows || [],
+          finished: previous.finished || {},
           asOf: previous.asOf,
         }
       : { campaigns: {}, ads: {}, rows: [] }
@@ -416,13 +456,24 @@ export function createPromoSync({
         return {
           status: 'error',
           message: `Валюта LinkedIn-кабінету (${data.currency}) відрізняється від Meta (${metaCurrency}): суми не можна об'єднати.`,
-          campaigns: {},
-          ads: {},
-          rows: [],
+          campaigns: kept.campaigns,
+          ads: kept.ads,
+          rows: kept.rows,
+          finished: kept.finished || {},
         }
       }
 
-      return { status: 'ok', asOf: new Date().toISOString(), ...data }
+      const now = new Date().toISOString()
+      const statuses = Object.fromEntries(
+        Object.entries(data.campaigns).map(([id, campaign]) => [id, campaign.status || '']),
+      )
+      return {
+        status: 'ok',
+        asOf: now,
+        currency: data.currency,
+        campaigns: { ...kept.campaigns, ...data.campaigns },
+        ...mergeSnapshotPart({ previous: kept, fresh: data, statuses, today: todayIso(), now }),
+      }
     } catch (error) {
       console.error('LinkedIn sync failed:', error.message)
       return { ...kept, status: 'error', message: error.message }
@@ -430,6 +481,9 @@ export function createPromoSync({
   }
 
   async function runSync(monthKey) {
+    const previous = await store.getSnapshot(monthKey)
+    if (monthFrozenAt(previous)) return previous
+
     const config = getMetaAdsConfig()
     const range = monthRange(monthKey, todayIso())
 
@@ -446,7 +500,11 @@ export function createPromoSync({
 
     try {
       const { rows: rawRows, videoMetrics, hasConversions } = await fetchDailyInsights(config, range)
-      const campaignReach = await fetchCampaignReach(config, range)
+      if (previous?.appliesTracked && !hasConversions) {
+        // Saving zeros over real applies would lose them: keep the saved snapshot.
+        throw createHttpError(502, 'Meta тимчасово не віддає заявки (conversions).')
+      }
+      const freshReach = await fetchCampaignReach(config, range)
       const rows = rawRows
         .map((row) => parseInsightRow(row, config.followActionTypes, config.applyActionTypes))
         // An apply can be attributed to a day when the ad no longer spent anything.
@@ -498,16 +556,34 @@ export function createPromoSync({
         })
       }
 
-      const currency = rawRows.find((row) => row.account_currency)?.account_currency || 'USD'
-      const linkedin = await syncLinkedInPart(monthKey, range, currency)
+      const freshCampaignIds = new Set(adIds.map((adId) => ads[adId].campaignId).filter(Boolean))
+      const knownCampaignIds = [...new Set([...freshCampaignIds, ...Object.keys(previous?.finished || {})])]
+      const statuses = knownCampaignIds.length ? await fetchCampaignStatuses(config, knownCampaignIds) : {}
+      const now = new Date().toISOString()
+      const merged = mergeSnapshotPart({ previous, fresh: { rows, ads }, statuses, today: todayIso(), now })
+      const campaignReach = mergeReach({
+        previous: previous?.campaignReach,
+        fresh: freshReach,
+        finished: merged.finished,
+        freshCampaignIds,
+      })
+
+      const currency =
+        rawRows.find((row) => row.account_currency)?.account_currency || previous?.currency || 'USD'
+      const linkedin = await syncLinkedInPart(previous?.linkedin, range, currency)
+      // Close the month one full day after its end (Meta fills in the last day with a delay).
+      // A part that failed gets a few days to recover first.
+      const daysAfter = (Date.parse(todayIso()) - Date.parse(range.until)) / 86400000
+      const complete = (!linkedin || linkedin.status === 'ok') && (!tracksApplies(monthKey) || hasConversions)
+      const closed = daysAfter > MONTH_GRACE_DAYS || (daysAfter > 1 && complete)
 
       return await store.saveSnapshot(monthKey, {
         currency,
-        rows,
-        ads,
+        ...merged,
         campaignReach,
-        videoMetrics,
+        videoMetrics: videoMetrics || Boolean(previous?.videoMetrics),
         range,
+        ...(closed ? { frozenAt: now } : {}),
         // false: Meta refused the `conversions` field, so zeros would be a lie (applies stay manual).
         ...(tracksApplies(monthKey) ? { appliesTracked: hasConversions } : {}),
         ...(linkedin ? { linkedin } : {}),
@@ -538,6 +614,7 @@ export function createPromoSync({
 
   return {
     syncMonth,
+    refreshCreatives,
     isSyncing: (monthKey) => inflight.has(monthKey),
     getLastError: (monthKey) => lastErrors.get(monthKey) || null,
   }

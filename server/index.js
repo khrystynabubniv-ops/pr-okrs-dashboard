@@ -7537,7 +7537,7 @@ app.delete('/api/coverage/competitors/:id', requireAuth, asyncHandler(async (req
 
 registerSmmLinkedInRoutes(app, { asyncHandler, createHttpError, requireAuth })
 
-registerPromoRoutes(app, {
+const promo = registerPromoRoutes(app, {
   asyncHandler,
   createHttpError,
   requireAuth,
@@ -8743,5 +8743,11 @@ app.listen(port, () => {
   if (process.env.NODE_ENV !== 'test' && process.env.SMM_FREEZE_DISABLED !== '1') {
     setTimeout(freezeSmmMonthIfDue, 60 * 1000).unref()
     setInterval(freezeSmmMonthIfDue, 5 * 60 * 1000).unref()
+  }
+
+  // Промо: щодня зберігаємо цифри й картинки реклами у свою базу, 1-го числа закриваємо місяць.
+  if (process.env.NODE_ENV !== 'test' && process.env.PROMO_ARCHIVE_DISABLED !== '1') {
+    setTimeout(promo.keepUpToDate, 2 * 60 * 1000).unref()
+    setInterval(promo.keepUpToDate, 30 * 60 * 1000).unref()
   }
 })

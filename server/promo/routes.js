@@ -1,12 +1,15 @@
 // Express routes for the Promo Results page (mounted from server/index.js).
 
+import { createImageArchive, createPromoKeeper, imageKey, imagePath } from './archive.js'
 import {
+  MONTH_GRACE_DAYS,
   PLATFORMS,
   buildCampaigns,
   buildReport,
   creativeFollowsKey,
   followsKey,
   isMonthKey,
+  monthFrozenAt,
   normalizeTypeFilter,
   previousMonthKey,
   todayIso,
@@ -20,7 +23,6 @@ import { createPromoStore } from './store.js'
 import { createPromoSync } from './sync.js'
 
 const SYNC_RETRY_COOLDOWN_MS = 10 * 60 * 1000
-const LIVE_MONTH_GRACE_DAYS = 7 // Meta keeps adjusting numbers for a few days after month end
 const AD_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/
 const MAX_COMMENT_LENGTH = 2000
 const MAX_APPLIES = 100000
@@ -36,6 +38,14 @@ export function registerPromoRoutes(app, deps) {
   const { asyncHandler, createHttpError, requireAuth, generateJsonViaAi, isAiConfigured } = deps
   const store = createPromoStore({ createHttpError })
   const sync = createPromoSync({ ...deps, store })
+  const archive = createImageArchive({ store, refreshCreatives: sync.refreshCreatives })
+  const keeper = createPromoKeeper({
+    store,
+    archive,
+    syncMonth: syncAndAnalyse,
+    canSync: (monthKey) => !sync.isSyncing(monthKey) && !recentlyFailed(monthKey),
+    ttlMs,
+  })
   const analysis = createPromoAnalysis({ store, generateJsonViaAi, isAiConfigured, createHttpError })
 
   function ttlMs() {
@@ -58,7 +68,7 @@ export function registerPromoRoutes(app, deps) {
   // Only the current month (and the first days of the next one) is refreshed automatically.
   function isLiveMonth(monthKey) {
     const [year, month] = monthKey.split('-').map(Number)
-    const graceEnd = Date.UTC(year, month, 1) + LIVE_MONTH_GRACE_DAYS * 24 * 60 * 60 * 1000
+    const graceEnd = Date.UTC(year, month, 1) + MONTH_GRACE_DAYS * 24 * 60 * 60 * 1000
     return Date.parse(`${todayIso()}T00:00:00Z`) < graceEnd
   }
 
@@ -76,6 +86,9 @@ export function registerPromoRoutes(app, deps) {
   async function syncAndAnalyse(monthKey) {
     const snapshot = await sync.syncMonth(monthKey)
     analyseInBackground(monthKey, snapshot)
+    keeper.saveImages(snapshot).catch((error) => {
+      console.error(`Promo images of ${monthKey} not saved:`, error.message)
+    })
     return snapshot
   }
 
@@ -85,6 +98,8 @@ export function registerPromoRoutes(app, deps) {
     if (!snapshot) {
       return { snapshot: await syncAndAnalyse(monthKey), staleReason: '' }
     }
+
+    if (monthFrozenAt(snapshot)) return { snapshot, staleReason: '' }
 
     const age = Date.now() - Date.parse(snapshot.fetchedAt)
     // A snapshot saved before LinkedIn was connected has no `linkedin` part: fill it in once.
@@ -133,7 +148,8 @@ export function registerPromoRoutes(app, deps) {
       : ''
   }
 
-  function presentCreative(item, counts) {
+  function presentCreative(item, counts, images) {
+    const key = imageKey({ id: item.adId, creative: item.creative })
     return {
       adId: item.adId,
       platform: item.platform,
@@ -141,7 +157,10 @@ export function registerPromoRoutes(app, deps) {
       name: item.name,
       kind: item.creative.kind || 'photo',
       objectType: item.creative.objectType || '',
-      thumbnailUrl: item.creative.thumbnailUrl || '',
+      // Our own copy when we have it: the platform's links expire.
+      thumbnailUrl: images.has(`${item.platform}:${key}`)
+        ? imagePath(item.platform, key)
+        : item.creative.thumbnailUrl || '',
       durationSec: item.creative.durationSec || 0,
       title: item.creative.title || '',
       body: item.creative.body || '',
@@ -169,6 +188,9 @@ export function registerPromoRoutes(app, deps) {
 
   async function presentReport({ snapshot, previousSnapshot, type, staleReason }) {
     const applies = await store.listApplies(snapshot.month)
+    const ashbyApplies = await store.listAshbyApplies(snapshot.month)
+    const campaignMonths = await keeper.campaignMonths()
+    const images = await store.listImages()
     const follows = await store.listFollows(snapshot.month)
     const previousFollows = previousSnapshot ? await store.listFollows(previousSnapshot.month) : {}
     const report = buildReport({
@@ -176,6 +198,8 @@ export function registerPromoRoutes(app, deps) {
       previousSnapshot,
       typeFilter: type,
       applies,
+      ashbyApplies,
+      campaignMonths,
       follows,
       previousFollows,
       linkedinConfigured: Boolean(getLinkedInConfig()),
@@ -202,12 +226,12 @@ export function registerPromoRoutes(app, deps) {
         commentsCount: counts[`${VACANCY_COMMENTS}:${vacancyCommentId(snapshot.month, vacancy.key)}`] || 0,
         platforms: vacancy.platforms.map((block) => ({
           ...block,
-          creatives: block.creatives.map((item) => presentCreative(item, counts)),
+          creatives: block.creatives.map((item) => presentCreative(item, counts, images)),
         })),
       })),
       otherCampaigns: report.otherCampaigns.map((campaign) => ({
         ...campaign,
-        creatives: campaign.creatives.map((item) => presentCreative(item, counts)),
+        creatives: campaign.creatives.map((item) => presentCreative(item, counts, images)),
       })),
     }
   }
@@ -268,10 +292,30 @@ export function registerPromoRoutes(app, deps) {
     response.json({ key, follows: saved })
   }))
 
+  // Image keys are creative ids, so the picture behind a key practically never changes.
+  app.get('/api/promo/images/:platform/:key', asyncHandler(async (request, response) => {
+    const { platform, key } = request.params
+    if (!PLATFORMS.includes(platform) || !AD_ID_PATTERN.test(key)) throw createHttpError(400, 'Некоректна картинка.')
+
+    const image = await store.getImage(platform, key)
+    if (!image) {
+      response.status(404).end()
+      return
+    }
+
+    response.set('Content-Type', image.contentType)
+    response.set('X-Content-Type-Options', 'nosniff')
+    response.set('Cache-Control', 'private, max-age=86400')
+    response.send(image.data)
+  }))
+
+  // Body: { applies } — the whole number, typed in (months before December 2026);
+  //       { ashbyApplies } — applies found in Ashby on top of what Meta reported.
   app.put('/api/promo/vacancies/:vacancyKey/applies', requireAuth, asyncHandler(async (request, response) => {
     const month = readMonth(request)
     const key = vacancyKey(request.params.vacancyKey)
-    const raw = request.body?.applies
+    const fromAshby = request.body?.ashbyApplies !== undefined
+    const raw = fromAshby ? request.body.ashbyApplies : request.body?.applies
     let applies = null
 
     if (raw !== null && raw !== undefined && raw !== '') {
@@ -287,7 +331,7 @@ export function registerPromoRoutes(app, deps) {
       : null
     if (!vacancy) throw createHttpError(404, 'Вакансію не знайдено серед кампаній цього місяця.')
 
-    const saved = await store.setApplies({
+    const saved = await (fromAshby ? store.setAshbyApplies : store.setApplies)({
       monthKey: month,
       vacancyKey: key,
       title: vacancy.title,
@@ -295,7 +339,7 @@ export function registerPromoRoutes(app, deps) {
       userId: request.user?.id,
     })
 
-    response.json({ key, applies: saved })
+    response.json({ key, [fromAshby ? 'ashbyApplies' : 'applies']: saved })
   }))
 
   // The saved AI analysis plus the team's edits of its blocks (the edits win over the AI text).
@@ -472,6 +516,8 @@ export function registerPromoRoutes(app, deps) {
   app.post('/api/promo/vacancies/:vacancyKey/comments', requireAuth, vacancyComments.add)
   app.patch('/api/promo/vacancies/:vacancyKey/comments/:id', requireAuth, vacancyComments.update)
   app.delete('/api/promo/vacancies/:vacancyKey/comments/:id', requireAuth, vacancyComments.remove)
+
+  return { keepUpToDate: keeper.run }
 }
 
 // A follower campaign (key "meta:<id>") or one of its ads (key "meta:<id>:ad:<adId>").

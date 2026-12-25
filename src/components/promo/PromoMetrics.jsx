@@ -78,7 +78,7 @@ function kpiTiles(report) {
     tiles[2] = {
       label: 'Applies',
       value: formatApplies(kpis.applies),
-      hint: `${formatInt(kpis.clicks)} clicks`,
+      hint: `${formatInt(kpis.clicks)} clicks${kpis.ashbyApplies ? ` · Ashby +${formatInt(kpis.ashbyApplies)}` : ''}`,
       split: split(formatApplies, 'applies'),
     }
     tiles[4] = {

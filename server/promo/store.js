@@ -295,6 +295,81 @@ export function createPromoStore({ createHttpError }) {
       )
       return result.rows[0].applies
     },
+
+    // { vacancyKey: applies } from Ashby that Meta did not report, for one month.
+    async listAshbyApplies(monthKey) {
+      ready()
+      const result = await query(
+        `select vacancy_key, applies from promo_vacancy_ashby_applies where month = $1::date`,
+        [`${monthKey}-01`],
+      )
+      return Object.fromEntries(result.rows.map((row) => [row.vacancy_key, row.applies]))
+    },
+
+    // applies === null removes the value.
+    async setAshbyApplies({ monthKey, vacancyKey, title, applies, userId }) {
+      ready()
+
+      if (applies === null) {
+        await query(`delete from promo_vacancy_ashby_applies where month = $1::date and vacancy_key = $2`, [
+          `${monthKey}-01`,
+          vacancyKey,
+        ])
+        return null
+      }
+
+      const result = await query(
+        `insert into promo_vacancy_ashby_applies (month, vacancy_key, vacancy_title, applies, updated_by)
+         values ($1::date, $2, $3, $4, $5)
+         on conflict (month, vacancy_key)
+         do update set applies = excluded.applies,
+                       vacancy_title = excluded.vacancy_title,
+                       updated_by = excluded.updated_by,
+                       updated_at = now()
+         returning applies`,
+        [`${monthKey}-01`, vacancyKey, title || '', applies, userId || null],
+      )
+      return result.rows[0].applies
+    },
+
+    // [{ month, fetchedAt }] of every saved month, oldest first.
+    async listSnapshotMonths() {
+      ready()
+      const result = await query(
+        `select to_char(month, 'YYYY-MM') as month, fetched_at from promo_snapshots order by month`,
+      )
+      return result.rows.map((row) => ({ month: row.month, fetchedAt: new Date(row.fetched_at).toISOString() }))
+    },
+
+    // Map 'platform:key' -> { fullSize } of the images we keep.
+    async listImages() {
+      ready()
+      const result = await query('select platform, image_key, full_size from promo_creative_images')
+      return new Map(result.rows.map((row) => [`${row.platform}:${row.image_key}`, { fullSize: row.full_size }]))
+    },
+
+    async getImage(platform, key) {
+      ready()
+      const result = await query(
+        'select content_type, data from promo_creative_images where platform = $1 and image_key = $2',
+        [platform, key],
+      )
+      const row = result.rows[0]
+      return row ? { contentType: row.content_type, data: row.data } : null
+    },
+
+    async saveImage({ platform, key, contentType, data, fullSize }) {
+      ready()
+      await query(
+        `insert into promo_creative_images (platform, image_key, content_type, data, full_size)
+         values ($1, $2, $3, $4, $5)
+         on conflict (platform, image_key)
+         do update set content_type = excluded.content_type,
+                       data = excluded.data,
+                       full_size = excluded.full_size`,
+        [platform, key, contentType, data, fullSize],
+      )
+    },
   }
 }
 

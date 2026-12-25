@@ -6,6 +6,7 @@ import {
   formatPercent,
   formatUnitMoney,
   pluralUk,
+  spanNote,
 } from '../../lib/promo'
 import { CreativeGrid, MetricTiles } from './PromoCreatives'
 import { Panel, PlatformBadge, TypeTag } from './PromoParts'
@@ -101,6 +102,9 @@ export function PromoCampaigns({ report, onOpen, onFollows }) {
                 {campaign.type !== 'other' ? ` · ${campaignMonthWord(report.month)}` : ''}
               </h3>
               <p className="pr-campaign-name">{campaign.name}</p>
+              {campaign.spanMonths?.length > 1 ? (
+                <p className="pr-span-note">{spanNote(campaign.spanMonths, report.month)}</p>
+              ) : null}
               <MetricTiles metrics={campaignMetrics(campaign, currency)} target={campaign} onFollows={onFollows} />
               {campaign.type === 'other' ? (
                 <p className="pr-rename-hint">

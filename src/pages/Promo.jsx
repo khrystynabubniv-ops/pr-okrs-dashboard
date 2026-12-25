@@ -13,6 +13,7 @@ import {
   PROMO_TYPE_FILTERS,
   appliesPath,
   applyApplies,
+  applyAshbyApplies,
   applyCommentsCount,
   applyVacancyCommentsCount,
   blockPath,
@@ -198,13 +199,13 @@ export function PromoPage({ selectedMonth }) {
     report.setData((current) => (current ? applyCommentsCount(current, platform, adId, count) : current))
   }
 
-  async function saveApplies(month, key, value) {
+  async function saveApplies(month, key, body) {
     setAppliesState('збереження…')
 
     try {
       await apiRequest(appliesPath(month, key), {
         method: 'PUT',
-        body: JSON.stringify({ applies: value }),
+        body: JSON.stringify(body),
       })
       setAppliesState('збережено')
     } catch (error) {
@@ -218,21 +219,27 @@ export function PromoPage({ selectedMonth }) {
 
     window.clearTimeout(entry.timer)
     pendingApplies.current.delete(key)
-    void saveApplies(entry.month, key, entry.value)
+    void saveApplies(entry.month, key, entry.body)
   }
 
   // Applies are typed by hand: update everything instantly, save ~600 ms after the last keystroke or on blur.
   function handleApplies(vacancy, raw) {
     const value = raw === '' ? null : Math.max(0, Math.floor(Number(raw)))
     if (value !== null && !Number.isFinite(value)) return
+    // Tracked months: the typed number is what Ashby has on top of Meta.
+    const ashby = vacancy.appliesSource === 'meta'
+    const body = ashby ? { ashbyApplies: value } : { applies: value }
 
-    report.setData((current) => (current ? applyApplies(current, vacancy.key, value) : current))
+    report.setData((current) => {
+      if (!current) return current
+      return ashby ? applyAshbyApplies(current, vacancy.key, value) : applyApplies(current, vacancy.key, value)
+    })
     setAppliesState('')
 
     const previous = pendingApplies.current.get(vacancy.key)
     if (previous) window.clearTimeout(previous.timer)
     const timer = window.setTimeout(() => flushApplies(vacancy.key), 600)
-    pendingApplies.current.set(vacancy.key, { timer, value, month: monthKey })
+    pendingApplies.current.set(vacancy.key, { timer, body, month: monthKey })
   }
 
   // Do not lose a value typed right before leaving the page or switching the month.
@@ -244,7 +251,7 @@ export function PromoPage({ selectedMonth }) {
         window.clearTimeout(entry.timer)
         apiRequest(appliesPath(entry.month, key), {
           method: 'PUT',
-          body: JSON.stringify({ applies: entry.value }),
+          body: JSON.stringify(entry.body),
         }).catch(() => {})
       })
       pending.clear()
@@ -261,7 +268,9 @@ export function PromoPage({ selectedMonth }) {
 
   const found = selected && data ? findCreative(data, selected.platform, selected.adId) : null
   const isEmpty = data && data.counts.campaigns === 0
-  const updatedText = data
+  const updatedText = data?.frozenAt
+    ? `Дані місяця зафіксовано ${formatUpdatedAt(data.frozenAt)}`
+    : data
     ? data.staleReason
       ? `Дані Meta станом на ${formatDayMonth(data.asOf)} · ${formatTime(data.asOf)}`
       : `Дані Meta оновлено ${formatUpdatedAt(data.asOf)}`
@@ -293,7 +302,7 @@ export function PromoPage({ selectedMonth }) {
             type="button"
             className="er-button er-button-ghost pr-small-button"
             onClick={handleSync}
-            disabled={syncing || !monthKey}
+            disabled={syncing || !monthKey || Boolean(data?.frozenAt)}
           >
             <RefreshCw className={`er-button-icon${syncing ? ' pr-spin' : ''}`} />
             Оновити
