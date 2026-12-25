@@ -10,6 +10,7 @@ import {
   normalizeTypeFilter,
   previousMonthKey,
   todayIso,
+  tracksApplies,
   vacancyKey,
 } from './calc.js'
 import { createPromoAnalysis } from './analysis.js'
@@ -88,7 +89,9 @@ export function registerPromoRoutes(app, deps) {
     const age = Date.now() - Date.parse(snapshot.fetchedAt)
     // A snapshot saved before LinkedIn was connected has no `linkedin` part: fill it in once.
     const missingLinkedIn = Boolean(getLinkedInConfig()) && snapshot.linkedin === undefined
-    const due = age > ttlMs() || missingLinkedIn
+    // The same for a snapshot saved before applies were read from Meta.
+    const missingApplies = tracksApplies(monthKey) && snapshot.appliesTracked === undefined
+    const due = age > ttlMs() || missingLinkedIn || missingApplies
 
     if (isLiveMonth(monthKey) && due && !sync.isSyncing(monthKey) && !recentlyFailed(monthKey)) {
       syncAndAnalyse(monthKey).catch(() => {}) // failure is remembered by sync and surfaced as staleReason
@@ -155,6 +158,8 @@ export function registerPromoRoutes(app, deps) {
       cpf: item.cpf,
       followsKey: item.followsKey,
       followsManual: item.followsManual ?? null,
+      applies: item.applies, // undefined (left out of the JSON) in months with manual applies
+      costPerApply: item.costPerApply,
       hookRate: item.hookRate,
       holdRate: item.holdRate,
       label: item.label,

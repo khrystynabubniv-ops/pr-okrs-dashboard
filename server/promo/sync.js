@@ -7,7 +7,7 @@
 //   4. square image variants via adimages    (optional, failures are ignored)
 //   5. video lengths via ?ids=...            (optional, failures are ignored)
 
-import { monthRange, todayIso } from './calc.js'
+import { monthRange, todayIso, tracksApplies } from './calc.js'
 import { createLinkedInClient, getLinkedInConfig } from './linkedin.js'
 
 const INSIGHT_FIELDS = [
@@ -172,7 +172,16 @@ function sumFollows(row, followActionTypes) {
   )
 }
 
-export function parseInsightRow(row, followActionTypes) {
+// Applies: one application is reported under several action types (total, website, pixel) and lists,
+// so take the largest number, never the sum.
+function countApplies(row, applyActionTypes = []) {
+  return Math.max(
+    0,
+    ...applyActionTypes.flatMap((type) => [sumActions(row.conversions, [type]), sumActions(row.actions, [type])]),
+  )
+}
+
+export function parseInsightRow(row, followActionTypes, applyActionTypes) {
   return {
     date: row.date_start,
     adId: String(row.ad_id),
@@ -181,6 +190,7 @@ export function parseInsightRow(row, followActionTypes) {
     reach: toNumber(row.reach),
     clicks: toNumber(row.inline_link_clicks), // link clicks, not all clicks
     follows: sumFollows(row, followActionTypes),
+    applies: countApplies(row, applyActionTypes),
     views3s: sumActions(row.actions, ['video_view']),
     thruplays: sumActions(row.video_thruplay_watched_actions),
     plays: sumActions(row.video_play_actions),
@@ -264,14 +274,18 @@ export function createPromoSync({
       try {
         const rows = await fetchPaged(config, build(attempts[index].fields), message)
         if (index > 0) console.log(`Promo insights: optional fields dropped, used "${attempts[index].name}"`)
-        return { rows, videoMetrics: attempts[index].videoMetrics }
+        return {
+          rows,
+          videoMetrics: attempts[index].videoMetrics,
+          hasConversions: attempts[index].fields.includes('conversions'),
+        }
       } catch (error) {
         const invalidField = error?.metaErrorCode === 100 && INVALID_FIELD_PATTERN.test(error.metaErrorMessage || '')
         if (!invalidField || index === attempts.length - 1) throw error
         console.log(`Promo insights: "${attempts[index].name}" rejected by Meta: ${error.metaErrorMessage}`)
       }
     }
-    return { rows: [], videoMetrics: false }
+    return { rows: [], videoMetrics: false, hasConversions: false }
   }
 
   async function fetchCampaignReach(config, range) {
@@ -426,15 +440,17 @@ export function createPromoSync({
         ads: {},
         campaignReach: null,
         videoMetrics: false,
+        ...(tracksApplies(monthKey) ? { appliesTracked: true } : {}),
       })
     }
 
     try {
-      const { rows: rawRows, videoMetrics } = await fetchDailyInsights(config, range)
+      const { rows: rawRows, videoMetrics, hasConversions } = await fetchDailyInsights(config, range)
       const campaignReach = await fetchCampaignReach(config, range)
       const rows = rawRows
-        .map((row) => parseInsightRow(row, config.followActionTypes))
-        .filter((row) => row.spend > 0 || row.impressions > 0)
+        .map((row) => parseInsightRow(row, config.followActionTypes, config.applyActionTypes))
+        // An apply can be attributed to a day when the ad no longer spent anything.
+        .filter((row) => row.spend > 0 || row.impressions > 0 || row.applies > 0)
 
       const ads = {}
       rawRows.forEach((row) => {
@@ -492,6 +508,8 @@ export function createPromoSync({
         campaignReach,
         videoMetrics,
         range,
+        // false: Meta refused the `conversions` field, so zeros would be a lie (applies stay manual).
+        ...(tracksApplies(monthKey) ? { appliesTracked: hasConversions } : {}),
         ...(linkedin ? { linkedin } : {}),
       })
     } catch (error) {

@@ -3,19 +3,28 @@ import { ExternalLink, X } from 'lucide-react'
 import {
   PLATFORM_LABELS,
   commentsPath,
+  formatApplies,
   formatCompactNumber,
+  formatCostPerApply,
   formatInt,
   formatMoney,
   formatPercent,
   formatUnitMoney,
+  hasTrackedApplies,
 } from '../../lib/promo'
 import { Comments } from './PromoComments'
 import { CreativePreview, LabelPill, Metric, TypeTag } from './PromoParts'
 
-function fullMetrics(creative, currency) {
+function fullMetrics(creative, currency, type) {
   const metrics = [
     { label: 'Spend', value: formatMoney(creative.spend, currency) },
     { label: 'Budget share', value: `${Math.round(creative.sharePct)}%` },
+    ...(type === 'vac' && hasTrackedApplies(creative)
+      ? [
+          { label: 'Applies', value: formatApplies(creative.applies) },
+          { label: 'Cost per apply', value: formatCostPerApply(creative.costPerApply, currency) },
+        ]
+      : []),
     { label: 'Impressions', value: formatCompactNumber(creative.impressions) },
     { label: 'Clicks', value: formatInt(creative.clicks) },
     { label: 'CTR', value: formatPercent(creative.ctr) },
@@ -83,7 +92,7 @@ export function CreativeModal({ creative, context, report, focusComments, onClos
               <h3 className="pr-modal-heading">Текст оголошення</h3>
               <p className="pr-modal-text">{text || 'Текст оголошення недоступний.'}</p>
               <div className="er-detail-metric-grid pr-modal-metrics">
-                {fullMetrics(creative, report.currency).map((metric) => (
+                {fullMetrics(creative, report.currency, context.type).map((metric) => (
                   <Metric key={metric.label} label={metric.label} value={metric.value} />
                 ))}
               </div>

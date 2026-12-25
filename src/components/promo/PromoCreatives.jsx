@@ -1,6 +1,6 @@
 import { useState, useSyncExternalStore } from 'react'
 import { ChevronDown, ChevronUp, MessageSquare } from 'lucide-react'
-import { commentsLabel, creativeMetrics, formatMoney } from '../../lib/promo'
+import { commentsLabel, creativeMetrics, formatInt, formatMoney, hasTrackedApplies } from '../../lib/promo'
 import { CreativePreview } from './PromoParts'
 
 // Followers tile that turns into an input on click: Meta's API does not report Instagram follows,
@@ -108,6 +108,7 @@ export function CreativeCard({ creative, type, currency, onOpen, onFollows }) {
         </h4>
         <p className="pr-creative-share">
           {formatMoney(creative.spend, currency)} · {Math.round(creative.sharePct)}% of budget
+          {type === 'vac' && hasTrackedApplies(creative) ? ` · ${formatInt(creative.clicks)} clicks` : ''}
         </p>
       </div>
       <div className="pr-creative-metrics">

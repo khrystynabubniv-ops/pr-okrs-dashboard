@@ -123,6 +123,22 @@ export function formatUnitMoney(value, currency = 'USD') {
   return `${currencySymbol(currency)}${(Number(value) || 0).toFixed(2)}`
 }
 
+// Applies: "—" when the platform does not report them (LinkedIn).
+export function formatApplies(value) {
+  return value === null || value === undefined ? '—' : formatInt(value)
+}
+
+// Cost per apply: "—" when there are no applies to divide by.
+export function formatCostPerApply(value, currency = 'USD') {
+  return value ? formatUnitMoney(value, currency) : '—'
+}
+
+// Applies come from Meta since December 2026. In earlier months only the vacancy has a number (typed in),
+// its creatives, tests and platform blocks carry no `applies` at all and keep their click metrics.
+export function hasTrackedApplies(item) {
+  return item.applies !== undefined
+}
+
 export function formatPercent(value, digits = 1) {
   return `${(Number(value) || 0).toFixed(digits)}%`
 }
@@ -208,6 +224,14 @@ export function creativeMetrics(creative, campaignType, currency) {
     return [
       { label: 'Followers', value: creative.follows ? `+${formatInt(creative.follows)}` : '—', edit: 'follows' },
       { label: 'CPF', value: creative.follows ? formatUnitMoney(creative.cpf, currency) : '—' },
+      { label: 'CTR', value: formatPercent(creative.ctr) },
+    ]
+  }
+
+  if (campaignType === 'vac' && hasTrackedApplies(creative)) {
+    return [
+      { label: 'Applies', value: formatApplies(creative.applies) },
+      { label: 'CPA', value: formatCostPerApply(creative.costPerApply, currency) },
       { label: 'CTR', value: formatPercent(creative.ctr) },
     ]
   }
@@ -338,6 +362,7 @@ export function formatIsoDay(iso) {
 }
 
 export function formatPeriod(start, end) {
+  if (!start) return '—' // no spend in this month, only late applies
   return `${formatIsoDay(start)} – ${end ? formatIsoDay(end) : 'зараз'}`
 }
 

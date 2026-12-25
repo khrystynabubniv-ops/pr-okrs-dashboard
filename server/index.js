@@ -4353,6 +4353,11 @@ function getMetaAdsConfig() {
       .split(',')
       .map((item) => item.trim())
       .filter(Boolean),
+    // SubmitApplication of the "Universe Careers Site" pixel, as insights report it in `conversions`.
+    applyActionTypes: textValue(process.env.META_APPLY_ACTION_TYPES || 'submit_application_website')
+      .split(',')
+      .map((item) => item.trim())
+      .filter(Boolean),
   }
 }
 

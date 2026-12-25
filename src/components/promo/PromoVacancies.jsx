@@ -3,11 +3,14 @@ import { MessageSquare } from 'lucide-react'
 import {
   commentsLabel,
   dayWord,
+  formatApplies,
+  formatCostPerApply,
   formatInt,
   formatMoney,
   formatPercent,
   formatPeriod,
   formatUnitMoney,
+  hasTrackedApplies,
   pluralUk,
   vacancyCommentsPath,
 } from '../../lib/promo'
@@ -17,15 +20,62 @@ import { Panel, PlatformIcon, TypeTag } from './PromoParts'
 
 const UNDEFINED_VACANCY_KEY = 'вакансію не визначено'
 
+function TestMetrics({ test, currency }) {
+  if (!hasTrackedApplies(test)) {
+    return (
+      <span className="pr-test-metrics">
+        <span>
+          Spend <b>{formatMoney(test.spend, currency)}</b>
+        </span>
+        <span>
+          Clicks <b>{formatInt(test.clicks)}</b>
+        </span>
+        <span>
+          CTR <b>{formatPercent(test.ctr)}</b>
+        </span>
+        <span>
+          CPC <b>{formatUnitMoney(test.cpc, currency)}</b>
+        </span>
+      </span>
+    )
+  }
+
+  return (
+    <span className="pr-test-metrics">
+      <span>
+        Spend <b>{formatMoney(test.spend, currency)}</b>
+      </span>
+      <span>
+        Applies <b>{formatApplies(test.applies)}</b>
+      </span>
+      <span>
+        CPA <b>{formatCostPerApply(test.costPerApply, currency)}</b>
+      </span>
+      <span>
+        CTR <b>{formatPercent(test.ctr)}</b>
+      </span>
+      <span>{formatInt(test.clicks)} clicks</span>
+    </span>
+  )
+}
+
 function PlatformBlock({ block, currency, onOpen }) {
   // A/B tests of the vacancy (cv / no cv, general / lookalike, country): own metrics, labels and creatives each.
   const tests = block.tests?.length > 1 ? block.tests : null
-  const metrics = [
-    { label: 'Spend', value: formatMoney(block.spend, currency) },
-    { label: 'Clicks', value: formatInt(block.clicks) },
-    { label: 'CTR', value: formatPercent(block.ctr) },
-    { label: 'CPC', value: formatUnitMoney(block.cpc, currency) },
-  ]
+  const tracked = hasTrackedApplies(block)
+  const metrics = tracked
+    ? [
+        { label: 'Spend', value: formatMoney(block.spend, currency) },
+        { label: 'Applies', value: formatApplies(block.applies) },
+        { label: 'CTR', value: formatPercent(block.ctr) },
+        { label: 'CPA', value: formatCostPerApply(block.costPerApply, currency) },
+      ]
+    : [
+        { label: 'Spend', value: formatMoney(block.spend, currency) },
+        { label: 'Clicks', value: formatInt(block.clicks) },
+        { label: 'CTR', value: formatPercent(block.ctr) },
+        { label: 'CPC', value: formatUnitMoney(block.cpc, currency) },
+      ]
 
   return (
     <div className="pr-platform">
@@ -43,6 +93,11 @@ function PlatformBlock({ block, currency, onOpen }) {
           ))}
         </p>
         <MetricTiles metrics={metrics} />
+        {tracked ? (
+          <p className="pr-campaign-count">
+            {formatInt(block.clicks)} clicks · CPC {formatUnitMoney(block.cpc, currency)}
+          </p>
+        ) : null}
       </div>
       {tests ? (
         <div className="pr-tests">
@@ -51,20 +106,7 @@ function PlatformBlock({ block, currency, onOpen }) {
               <header className="pr-test-head">
                 <span className="pr-test-kicker">Тест</span>
                 <span className="pr-test-tag">{test.label}</span>
-                <span className="pr-test-metrics">
-                  <span>
-                    Spend <b>{formatMoney(test.spend, currency)}</b>
-                  </span>
-                  <span>
-                    Clicks <b>{formatInt(test.clicks)}</b>
-                  </span>
-                  <span>
-                    CTR <b>{formatPercent(test.ctr)}</b>
-                  </span>
-                  <span>
-                    CPC <b>{formatUnitMoney(test.cpc, currency)}</b>
-                  </span>
-                </span>
+                <TestMetrics test={test} currency={currency} />
               </header>
               <CreativeGrid
                 creatives={block.creatives.filter((creative) => test.adIds.includes(creative.adId))}
@@ -84,6 +126,7 @@ function PlatformBlock({ block, currency, onOpen }) {
 
 function VacancyCard({ vacancy, report, onApplies, onFlushApplies, onOpen, onCommentsCount }) {
   const { currency } = report
+  const tracked = vacancy.appliesSource === 'meta'
   const platformNames = vacancy.platforms.map((block) => block.label).join(' + ')
   const [commentsOpen, setCommentsOpen] = useState(false)
 
@@ -111,34 +154,40 @@ function VacancyCard({ vacancy, report, onApplies, onFlushApplies, onOpen, onCom
             <span>Spend</span>
             <strong>{formatMoney(vacancy.spend, currency)}</strong>
           </div>
+          {tracked ? (
+            <div className="pr-vacancy-tile pr-vacancy-input">
+              <span>Applies</span>
+              <strong>{formatApplies(vacancy.applies)}</strong>
+              <em>авто з Meta</em>
+            </div>
+          ) : (
+            <label className="pr-vacancy-tile pr-vacancy-input">
+              <span>Applies</span>
+              <input
+                type="number"
+                min="0"
+                step="1"
+                inputMode="numeric"
+                placeholder="внести"
+                aria-label={`Applies: ${vacancy.title}`}
+                value={vacancy.applies ?? ''}
+                onChange={(event) => onApplies(vacancy, event.target.value)}
+                onBlur={() => onFlushApplies(vacancy)}
+              />
+            </label>
+          )}
           <div className="pr-vacancy-tile">
-            <span>Clicks</span>
-            <strong>{formatInt(vacancy.clicks)}</strong>
+            <span>Cost per apply</span>
+            <strong>{formatCostPerApply(vacancy.costPerApply, currency)}</strong>
+            <em>{tracked ? 'лише Meta' : vacancy.costPerApply === null ? 'внесіть applies' : 'усі платформи'}</em>
           </div>
           <div className="pr-vacancy-tile">
             <span>Days running</span>
             <strong>{formatInt(vacancy.days)}</strong>
           </div>
-          <label className="pr-vacancy-tile pr-vacancy-input">
-            <span>Applies</span>
-            <input
-              type="number"
-              min="0"
-              step="1"
-              inputMode="numeric"
-              placeholder="внести"
-              aria-label={`Applies: ${vacancy.title}`}
-              value={vacancy.applies ?? ''}
-              onChange={(event) => onApplies(vacancy, event.target.value)}
-              onBlur={() => onFlushApplies(vacancy)}
-            />
-          </label>
           <div className="pr-vacancy-tile">
-            <span>Cost per apply</span>
-            <strong>
-              {vacancy.costPerApply === null ? '—' : formatUnitMoney(vacancy.costPerApply, currency)}
-            </strong>
-            <em>{vacancy.costPerApply === null ? 'внесіть applies' : 'усі платформи'}</em>
+            <span>Clicks</span>
+            <strong>{formatInt(vacancy.clicks)}</strong>
           </div>
         </div>
       </header>

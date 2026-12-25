@@ -3,7 +3,9 @@ import {
   PLATFORM_LABELS,
   PROMO_TYPES,
   vacancyChartModel,
+  formatApplies,
   formatCompactNumber,
+  formatCostPerApply,
   formatDelta,
   formatInt,
   formatMoney,
@@ -68,6 +70,25 @@ function kpiTiles(report) {
       split: split((value) => formatUnitMoney(value, currency), 'cpc'),
     },
   ]
+
+  // Applies from Meta take the place of clicks and CPC, which stay as a hint.
+  const tracked = report.appliesTracked && kpis.vacanciesCount > 0
+  if (tracked) {
+    const cpcTile = tiles[4]
+    tiles[2] = {
+      label: 'Applies',
+      value: formatApplies(kpis.applies),
+      hint: `${formatInt(kpis.clicks)} clicks`,
+      split: split(formatApplies, 'applies'),
+    }
+    tiles[4] = {
+      label: 'CPA',
+      value: formatCostPerApply(kpis.costPerApply, currency),
+      hint: `CPC ${cpcTile.value}${cpcTile.delta ? ` · ${cpcTile.delta.text}` : ''}`,
+      split: split((value) => formatCostPerApply(value, currency), 'costPerApply'),
+    }
+    if (type === 'vac') return [...tiles, cpcTile]
+  }
 
   if (type === 'vac') {
     const missing = kpis.vacanciesMissingApplies
@@ -153,6 +174,9 @@ function WeekTooltip({ active, payload, label, currency, names }) {
 }
 
 function typeResult(row, currency) {
+  if (row.type === 'vac' && row.costPerApply) {
+    return `${formatInt(row.applies)} applies · ${formatUnitMoney(row.costPerApply, currency)}/apply`
+  }
   if (row.type === 'vac') {
     return row.applies ? `${formatInt(row.applies)} applies · ${row.platforms.join(' + ')}` : '—'
   }
@@ -255,6 +279,7 @@ function VacancyTable({ report }) {
           <th className="er-align-right">CTR</th>
           <th className="er-align-right">CPC</th>
           <th className="er-align-right">Applies</th>
+          <th className="er-align-right">Cost per apply</th>
         </tr>
       </thead>
       <tbody>
@@ -282,6 +307,9 @@ function VacancyTable({ report }) {
               </td>
               <td className="er-align-right er-metric-cell" data-label="Applies">
                 {vacancy.applies === null ? '—' : formatInt(vacancy.applies)}
+              </td>
+              <td className="er-align-right er-metric-cell" data-label="Cost per apply">
+                {formatCostPerApply(vacancy.costPerApply, currency)}
               </td>
             </tr>
           ))}

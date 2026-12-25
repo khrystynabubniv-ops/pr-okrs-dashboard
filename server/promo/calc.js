@@ -240,6 +240,30 @@ export function withRatios(totals) {
   }
 }
 
+// ---------- applies ----------
+
+// From this month on applies come from Meta; earlier months keep the numbers the team typed in.
+export const APPLIES_SINCE_MONTH = '2026-12'
+
+export function tracksApplies(monthKey) {
+  return String(monthKey || '') >= APPLIES_SINCE_MONTH
+}
+
+// Applies and cost per apply of a list of creatives / campaigns / platform blocks.
+// `applies` of an item: a number (Meta), null (the platform does not report them: LinkedIn) or
+// undefined (a month with manual applies). The cost only counts the spend of items with a number,
+// so LinkedIn spend never gets into it. Without tracked items the result is empty.
+export function applyTotals(items) {
+  const known = items.filter((item) => typeof item.applies === 'number')
+  if (!known.length) {
+    return items.some((item) => item.applies === null) ? { applies: null, costPerApply: null } : {}
+  }
+
+  const applies = known.reduce((sum, item) => sum + item.applies, 0)
+  const spend = known.reduce((sum, item) => sum + item.spend, 0)
+  return { applies, costPerApply: applies > 0 ? spend / applies : null }
+}
+
 // ---------- labels ----------
 
 export function labelCreatives(creatives, thresholds = LABEL_THRESHOLDS) {
@@ -325,13 +349,20 @@ function resolveCampaignType(platform, name) {
 }
 
 function platformSources(snapshot) {
+  const appliesTracked = Boolean(snapshot?.appliesTracked)
   const sources = [
-    { platform: 'meta', rows: snapshot?.rows || [], ads: snapshot?.ads || {}, campaignReach: snapshot?.campaignReach },
+    {
+      platform: 'meta',
+      rows: snapshot?.rows || [],
+      ads: snapshot?.ads || {},
+      campaignReach: snapshot?.campaignReach,
+      appliesTracked,
+    },
   ]
   const linkedin = snapshot?.linkedin
 
   if (linkedin && Array.isArray(linkedin.rows) && linkedin.rows.length) {
-    sources.push({ platform: 'linkedin', rows: linkedin.rows, ads: linkedin.ads || {}, campaignReach: null })
+    sources.push({ platform: 'linkedin', rows: linkedin.rows, ads: linkedin.ads || {}, campaignReach: null, appliesTracked })
   }
 
   return sources
@@ -435,13 +466,14 @@ function vacancyTitleFor(platform, campaignName, adName, resolvedTitle, adsetNam
 // Vacancy campaigns are grouped by (platform, vacancy), because one campaign can hold many vacancies
 // (the vacancy is then read from the ad name). Everything else is grouped by campaign.
 // Labels and budget shares are calculated inside each group.
-function groupPlatformCampaigns({ platform, rows, ads, campaignReach }, typeFilter) {
+function groupPlatformCampaigns({ platform, rows, ads, campaignReach, appliesTracked }, typeFilter) {
   const byAd = new Map()
 
   rows.forEach((row) => {
-    if (!byAd.has(row.adId)) byAd.set(row.adId, { totals: emptyTotals(), first: '', last: '' })
+    if (!byAd.has(row.adId)) byAd.set(row.adId, { totals: emptyTotals(), applies: 0, first: '', last: '' })
     const entry = byAd.get(row.adId)
     addRow(entry.totals, row)
+    entry.applies += Number(row.applies) || 0
 
     if ((Number(row.spend) || 0) > 0) {
       if (!entry.first || row.date < entry.first) entry.first = row.date
@@ -459,6 +491,9 @@ function groupPlatformCampaigns({ platform, rows, ads, campaignReach }, typeFilt
     if (typeFilter !== 'all' && resolved.type !== typeFilter) return
 
     const isVacancy = resolved.type === 'vac'
+    // An ad kept only for its late applies means nothing outside the vacancies.
+    if (!isVacancy && !entry.totals.spend && !entry.totals.impressions) return
+
     const vacancyTitle = isVacancy ? vacancyTitleFor(platform, ad.campaignName, ad.name, resolved.title, ad.adsetName) : ''
     const groupKey = isVacancy ? `vac:${vacancyKey(vacancyTitle)}` : `campaign:${campaignId}`
 
@@ -487,6 +522,10 @@ function groupPlatformCampaigns({ platform, rows, ads, campaignReach }, typeFilt
       name: ad.name || adId,
       adsetName: ad.adsetName || '',
       ...withRatios(entry.totals),
+      // Applies belong to vacancies only: other campaign types never show or count them.
+      ...(isVacancy && appliesTracked
+        ? applyTotals([{ applies: platform === 'meta' ? entry.applies : null, spend: entry.totals.spend }])
+        : {}),
       creative: ad.creative || {},
       status: ad.effectiveStatus || ad.status || '',
     })
@@ -521,6 +560,7 @@ function groupPlatformCampaigns({ platform, rows, ads, campaignReach }, typeFilt
               impressions: armTotals.impressions,
               ctr: armTotals.ctr,
               cpc: armTotals.cpc,
+              ...applyTotals(members),
               adIds: members.map((item) => item.adId),
             }
           })
@@ -533,6 +573,7 @@ function groupPlatformCampaigns({ platform, rows, ads, campaignReach }, typeFilt
       campaignNames: names,
       campaignRefs: [...group.campaignRefs],
       ...withRatios(totals),
+      ...applyTotals(group.creatives),
       reach,
       tests,
       creatives: labeled,
@@ -601,10 +642,21 @@ function platformBlock(platform, campaigns, monthKey, today) {
     impressions,
     ctr: impressions ? (clicks / impressions) * 100 : 0,
     cpc: clicks ? spend / clicks : 0,
+    ...applyTotals(campaigns),
     creatives: campaigns
       .flatMap((campaign) => campaign.creatives)
       .sort((a, b) => b.spend - a.spend),
   }
+}
+
+// Applies of a vacancy: from Meta when the month is tracked (LinkedIn spend stays out of the cost),
+// otherwise the number the team typed in, which covers all platforms.
+function vacancyApplies(blocks, entered, spend) {
+  const tracked = applyTotals(blocks)
+  if (tracked.applies !== undefined) return { appliesSource: 'meta', ...tracked }
+
+  const applies = entered ?? null
+  return { appliesSource: 'manual', applies, costPerApply: applies > 0 ? spend / applies : null }
 }
 
 // One card per vacancy, regardless of how many platforms ran it.
@@ -632,8 +684,6 @@ export function buildVacancies(campaigns, { applies = {}, monthKey, today = toda
       const start = blocks.map((block) => block.start).filter(Boolean).sort()[0] || ''
       const lastDate = blocks.map((block) => block.lastDate).filter(Boolean).sort().at(-1) || ''
       const running = blocks.some((block) => block.start && block.end === null)
-      const entered = applies[group.key]
-      const hasApplies = entered !== undefined && entered !== null
 
       return {
         key: group.key,
@@ -646,8 +696,7 @@ export function buildVacancies(campaigns, { applies = {}, monthKey, today = toda
         impressions,
         ctr: impressions ? (clicks / impressions) * 100 : 0,
         cpc: clicks ? spend / clicks : 0,
-        applies: hasApplies ? entered : null,
-        costPerApply: hasApplies && entered > 0 ? spend / entered : null,
+        ...vacancyApplies(blocks, applies[group.key], spend),
         platforms: blocks,
       }
     })
@@ -692,6 +741,7 @@ export function buildWeeks(snapshot, typeFilter, range) {
       const index = weeks.findIndex((week) => row.date >= week.start && row.date <= week.end)
       if (index === -1) return
       const spend = Number(row.spend) || 0
+      if (!spend && !Number(row.impressions)) return // kept only for its late applies
       series[resolved.type][index] += spend
 
       // With the "Вакансії" filter the chart is split per vacancy instead of per type.
@@ -726,7 +776,10 @@ export function buildWeeks(snapshot, typeFilter, range) {
 }
 
 export function buildByType(campaigns, vacancies = []) {
-  const applies = vacancies.reduce((sum, vacancy) => sum + (vacancy.applies || 0), 0)
+  const applies = {
+    applies: vacancies.reduce((sum, vacancy) => sum + (vacancy.applies || 0), 0),
+    ...applyTotals(campaigns),
+  }
 
   return TYPE_ORDER.map((type) => {
     const list = campaigns.filter((campaign) => campaign.type === type)
@@ -748,7 +801,7 @@ export function buildByType(campaigns, vacancies = []) {
       platforms: PLATFORMS.filter((platform) => list.some((campaign) => campaign.platform === platform)).map(
         (platform) => PLATFORM_LABELS[platform],
       ),
-      ...(type === 'vac' ? { applies } : {}),
+      ...(type === 'vac' ? applies : {}),
     }
   }).filter(Boolean)
 }
@@ -855,6 +908,7 @@ function platformTotals(campaigns) {
       cpc: totals.cpc,
       follows: totals.follows,
       reach: totals.reach,
+      ...applyTotals(own),
     }
   })
 
@@ -930,13 +984,16 @@ export function buildReport({
   const previousTotals = previousCampaigns?.length ? totalsOf(previousCampaigns) : null
   const currency = snapshot.currency || 'USD'
   const vacancies = buildVacancies(campaigns, { applies, monthKey, today })
-  const missing = vacancies.filter((vacancy) => vacancy.applies === null).length
+  const missing = vacancies.filter(
+    (vacancy) => vacancy.appliesSource === 'manual' && vacancy.applies === null,
+  ).length
 
   return {
     month: monthKey,
     type,
     asOf: snapshot.fetchedAt,
     currency,
+    appliesTracked: Boolean(snapshot.appliesTracked),
     since: range.since,
     until: range.until,
     kpis: {
@@ -945,6 +1002,7 @@ export function buildReport({
       byPlatform: platformTotals(campaigns),
       previousMonth: previousSnapshot?.month || previousMonthKey(monthKey),
       applies: vacancies.reduce((sum, vacancy) => sum + (vacancy.applies || 0), 0),
+      ...applyTotals(campaigns),
       vacanciesCount: vacancies.length,
       vacanciesMissingApplies: missing,
     },

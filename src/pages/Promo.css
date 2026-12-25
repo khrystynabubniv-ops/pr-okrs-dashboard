@@ -417,6 +417,11 @@
   font-size: 12px;
 }
 
+.pr-kpi-split .pr-platform-icon {
+  margin: 0;
+  color: #fff;
+}
+
 .pr-kpi-split b {
   margin-left: auto;
   color: var(--ink);
