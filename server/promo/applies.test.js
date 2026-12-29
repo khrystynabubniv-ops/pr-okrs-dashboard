@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { applyTotals, buildReport, tracksApplies } from './calc.js'
+import { applyTotals, buildReport, labelCreatives, tracksApplies } from './calc.js'
 import { createPromoSync, parseInsightRow } from './sync.js'
 
 const APPLY = ['submit_application_website']
@@ -183,4 +183,22 @@ test('sync keeps rows that only have applies and marks tracked months', async ()
 
 test('without the conversions field the month is not marked as tracked', async () => {
   assert.equal((await runSync('2026-12', { rejectConversions: true })).appliesTracked, false)
+})
+
+test('labels go by applies and only judge ads that got a real budget', () => {
+  const item = (spend, applies, ctr) => ({ spend, applies, ctr, impressions: 5000 })
+  const labels = (...items) => labelCreatives(items).map((entry) => entry.label)
+
+  // The real "Poland" test: the second ad has a lower CTR, but its applies cost the same.
+  assert.deepEqual(labels(item(132, 50, 2.3), item(83.44, 31, 1.7), item(2.8, 2, 2.9), item(3, 0, 0.1)), ['leader', '', '', ''])
+  // Not the biggest spender but the most applies.
+  assert.deepEqual(labels(item(100, 10, 3), item(60, 30, 1)), ['weak', 'leader'])
+  assert.deepEqual(labels(item(50, 20, 1), item(12, 0, 5), item(9.9, 0, 1)), ['leader', 'weak', ''])
+  // $12 is less than two average applies here: too early to judge.
+  assert.deepEqual(labels(item(100, 10, 1), item(12, 0, 1)), ['leader', ''])
+  assert.deepEqual(labels(item(50, 0, 2), item(20, 0, 1)), ['', ''])
+  // One lucky apply for $1.85 does not make a leader.
+  assert.deepEqual(labels(item(21.24, 0, 1), item(1.85, 1, 2)), ['', ''])
+  // LinkedIn does not report applies: budget and CTR as before.
+  assert.deepEqual(labels(item(100, null, 3), item(20, null, 1)), ['leader', 'weak'])
 })

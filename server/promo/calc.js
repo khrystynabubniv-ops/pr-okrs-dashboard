@@ -25,6 +25,11 @@ export const FILTERABLE_TYPES = ['all', 'vac', 'subs', 'aw']
 export const LABEL_THRESHOLDS = {
   leaderMinSharePct: 40,
   weakMinImpressions: 1000,
+  // With applies from Meta. Meta puts nearly all the budget into one or two ads, the rest get a few
+  // dollars: those are not judged at all.
+  judgedMinSpend: 10,
+  weakMinSpendInApplies: 2, // …or this many average applies, whichever is more
+  weakCostRatio: 1.5,
 }
 
 function typeByKeyword(text) {
@@ -278,12 +283,50 @@ export function applyTotals(items) {
 
 // ---------- labels ----------
 
+// Ads with applies from Meta are judged by applies. Only ads with a real budget count.
+// Leader: the most applies. Weakest: an apply costs at least 1.5 times the group's average (or there are none at all).
+function labelsByApplies(items, thresholds) {
+  const { applies, costPerApply } = applyTotals(items)
+  if (!applies) return { leaders: [], weakest: null }
+
+  const cost = (item) => (item.applies > 0 ? item.spend / item.applies : Infinity)
+  const leader = items
+    .filter((item) => item.applies > 0 && item.spend >= thresholds.judgedMinSpend)
+    .reduce(
+      (best, item) =>
+        !best || item.applies > best.applies || (item.applies === best.applies && cost(item) < cost(best)) ? item : best,
+      null,
+    )
+  const minSpend = Math.max(thresholds.judgedMinSpend, costPerApply * thresholds.weakMinSpendInApplies)
+  const weakest = items
+    .filter(
+      (item) => item !== leader && item.spend >= minSpend && cost(item) >= costPerApply * thresholds.weakCostRatio,
+    )
+    .reduce((worst, item) => {
+      if (!worst || cost(item) > cost(worst)) return item
+      return cost(item) === cost(worst) && item.spend > worst.spend ? item : worst
+    }, null)
+
+  return { leaders: leader ? [leader] : [], weakest }
+}
+
 export function labelCreatives(creatives, thresholds = LABEL_THRESHOLDS) {
   const campaignSpend = creatives.reduce((sum, item) => sum + item.spend, 0)
   const withShare = creatives.map((item) => ({
     ...item,
     sharePct: campaignSpend ? (item.spend / campaignSpend) * 100 : 0,
   }))
+  const withLabels = ({ leaders, weakest }) =>
+    withShare.map((item) => ({
+      ...item,
+      label: leaders.includes(item) ? 'leader' : item === weakest ? 'weak' : '',
+    }))
+
+  if (withShare.some((item) => typeof item.applies === 'number')) {
+    return withLabels(labelsByApplies(withShare, thresholds))
+  }
+
+  // No applies per ad (LinkedIn, other campaign types, months before December 2026): budget and CTR.
   // The biggest spender of the group is always a leader (Meta gave it the budget), even when the
   // budget is spread evenly; any other ad above the share threshold is a leader too.
   const topSpend = Math.max(0, ...withShare.map((item) => item.spend))
@@ -305,14 +348,7 @@ export function labelCreatives(creatives, thresholds = LABEL_THRESHOLDS) {
       ? candidates.reduce((worst, item) => (!worst || item.ctr < worst.ctr ? item : worst), null)
       : null
 
-  return withShare.map((item) => {
-    let label = ''
-
-    if (leaders.includes(item)) label = 'leader'
-    else if (item === weakest) label = 'weak'
-
-    return { ...item, label }
-  })
+  return withLabels({ leaders, weakest })
 }
 
 // ---------- text helpers ----------

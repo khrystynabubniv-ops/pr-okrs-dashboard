@@ -197,7 +197,17 @@ function VacancyCard({ vacancy, report, onApplies, onFlushApplies, onOpen, onCom
           <div className="pr-vacancy-tile">
             <span>Cost per apply</span>
             <strong>{formatCostPerApply(vacancy.costPerApply, currency)}</strong>
-            <em>{tracked ? (vacancy.ashbyApplies ? 'витрати лише Meta' : 'лише Meta') : vacancy.costPerApply === null ? 'внесіть applies' : 'усі платформи'}</em>
+            {tracked && vacancy.ashbyApplies && vacancy.metaSpend > 0 ? (
+              <>
+                <em>Meta + Ashby</em>
+                <em>
+                  без Ashby:{' '}
+                  {formatCostPerApply(vacancy.metaApplies ? vacancy.metaSpend / vacancy.metaApplies : null, currency)}
+                </em>
+              </>
+            ) : (
+              <em>{tracked ? 'лише Meta' : vacancy.costPerApply === null ? 'внесіть applies' : 'усі платформи'}</em>
+            )}
           </div>
           <div className="pr-vacancy-tile">
             <span>Days running</span>
